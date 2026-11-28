@@ -4,7 +4,7 @@ Tags: woocommerce, abandoned cart, checkout, invoice, fraud blocker
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.4.2
+Stable tag: 1.4.3
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -488,6 +488,9 @@ After installation, go to **CheckoutGuard > Settings** and click **Sync Now**. I
 * Admin settings for data retention and module toggles
 
 == Upgrade Notice ==
+
+= 1.4.3 =
+CheckoutGuard Headquarters moves to li.coderzonebd.com. Please update before December 21, 2026: older versions stop reaching Headquarters after that.
 
 = 1.4.2 =
 Security fix for the admin screens and a fix for a connection loop after API key changes. Recommended for all sites.
