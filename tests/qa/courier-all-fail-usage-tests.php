@@ -152,4 +152,4 @@ $R = $GLOBALS['R'];
 foreach ($R as $r) echo implode(' | ', $r), "\n";
 echo 'warnings_total=' . count($GLOBALS['QA_WARN']) . "\n"; foreach (array_unique($GLOBALS['QA_WARN']) as $w) echo "  W: $w\n";
 $fl = count(array_filter($R, function ($r) { return $r[2] !== 'PASS'; })) + (count($GLOBALS['QA_WARN']) ? 1 : 0);
-echo "SUMMARY " . (count($R) - $fl) . '/' . count($R) . " PASS\n";
+echo "SUMMARY " . (count($R) - $fl) . '/' . count($R) . ' ' . ($fl === 0 ? 'PASS' : 'FAIL') . "\n";

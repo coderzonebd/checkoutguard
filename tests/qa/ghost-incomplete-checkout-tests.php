@@ -340,4 +340,4 @@ foreach ($R as $row) {
     echo implode(' | ', $row) . "\n";
     $pass += $row[2] === 'PASS' ? 1 : 0;
 }
-echo 'SUMMARY ' . $pass . '/' . count($R) . " PASS\n";
+echo 'SUMMARY ' . $pass . '/' . count($R) . ' ' . ($pass === count($R) ? 'PASS' : 'FAIL') . "\n";
