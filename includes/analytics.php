@@ -44,6 +44,9 @@ function cg_send_plugin_analytics($event_type = 'weekly_analytics', $feedback = 
 
     $response = wp_remote_post(CG_HEADQUARTERS_URL . '/api/v1/plugin-analytics/', [
         'timeout' => 10,
+        // Do not follow redirects: the payload (site URL, admin email) must
+        // only ever reach the HQ host itself.
+        'redirection' => 0,
         'blocking' => true,
         'headers' => [
             'Content-Type' => 'application/json; charset=utf-8',
