@@ -6,7 +6,8 @@
  * before CG_HQ_LEGACY_FALLBACK_UNTIL. Never after that date, never on a
  * timeout (customer paths must not wait twice), never on an HTTP answer
  * (including a redirect or an HTML page). HQ requests do not follow
- * redirects. Plugin analytics uses the same host constant and never falls back.
+ * redirects (plugin analytics included). Plugin analytics uses the same host
+ * constant and never falls back.
  *
  * Run on a local test site only (never production):
  *   wp eval-file tests/qa/hq-host-fallback-tests.php
@@ -132,6 +133,7 @@ $const_host = (string) parse_url(CG_HEADQUARTERS_URL, PHP_URL_HOST);
 $hosts1 = array_map(function ($x) { return $x['host']; }, $a1);
 $hosts2 = array_map(function ($x) { return $x['host']; }, $a2);
 ok('H8', 'analytics: one request to the CG_HEADQUARTERS_URL host, no fallback before or after cutoff', $hosts1 === [$const_host] && $hosts2 === [$const_host] && $const_host === QA_NEW && ($a1[0]['path'] ?? '') === '/api/v1/plugin-analytics/', json_encode([$hosts1, $hosts2]));
+ok('H8r', 'analytics request is sent with redirection = 0', isset($a1[0]['args']) && array_key_exists('redirection', $a1[0]['args']) && (int) $a1[0]['args']['redirection'] === 0, json_encode($a1[0]['args']['redirection'] ?? null));
 
 // R1: a redirect from the new host is not followed, is not a fallback trigger,
 // and is returned as an error. The API key is never sent to the redirect target.
