@@ -4,7 +4,7 @@ Tags: woocommerce, abandoned cart, checkout, invoice, fraud blocker
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.4.2
+Stable tag: 1.4.3
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -156,10 +156,11 @@ CheckoutGuard adds the following pages under its own top-level menu:
 
 This plugin connects to the following external services:
 
-**CheckoutGuard Headquarters (li.czbd.app / Coder Zone BD)**
+**CheckoutGuard Headquarters (li.coderzonebd.com / Coder Zone BD)**
 Used for license validation, usage tracking, settings synchronization, and plugin analytics. The plugin sends the site domain, a stable domain hash, administrator email, site name, WordPress/WooCommerce/PHP/MySQL versions, active theme, plugin version, selected plugin settings, feature-usage summaries, license status, and timestamps.
 
-* Service URL: [https://li.czbd.app](https://li.czbd.app)
+* Service URL: [https://li.coderzonebd.com](https://li.coderzonebd.com)
+* Former service URL: [https://li.czbd.app](https://li.czbd.app). Used only until December 21, 2026, and only when li.coderzonebd.com cannot be reached; never after that date.
 * Privacy Policy: [https://coderzonebd.com/privacy-policy](https://coderzonebd.com/privacy-policy)
 * Terms of Service: [https://coderzonebd.com/terms](https://coderzonebd.com/terms)
 
@@ -186,7 +187,7 @@ CheckoutGuard stores personal data locally in your WordPress database. The follo
 This data is used exclusively within your WordPress admin area for checkout recovery and fraud prevention purposes.
 
 **Data is not transmitted to external servers** except in the following cases:
-* Limited site, administrator, environment, license, and plugin-usage telemetry is sent to the CheckoutGuard Headquarters API (li.czbd.app)
+* Limited site, administrator, environment, license, and plugin-usage telemetry is sent to the CheckoutGuard Headquarters API (li.coderzonebd.com)
 * Optional diagnostic and usage data is sent to Appsero after administrator opt-in
 * Courier delivery ratio checks when the Courier Analytics feature is enabled (phone numbers are sent to courier APIs)
 
@@ -307,6 +308,9 @@ After installation, go to **CheckoutGuard > Settings** and click **Sync Now**. I
 9. WordPress Dashboard widget (screenshot-9.png)
 
 == Changelog ==
+
+= 1.4.3 =
+* Changed: CheckoutGuard Headquarters moved to li.coderzonebd.com. Until December 21, 2026 the old address li.czbd.app is used only if the new one cannot be reached; after that date it is never contacted. Please update before December 21, 2026: older versions stop reaching Headquarters after that.
 
 = 1.4.2 =
 * Security: order data shown by the admin JavaScript on CheckoutGuard screens is now escaped (XSS fix).
@@ -484,6 +488,9 @@ After installation, go to **CheckoutGuard > Settings** and click **Sync Now**. I
 * Admin settings for data retention and module toggles
 
 == Upgrade Notice ==
+
+= 1.4.3 =
+CheckoutGuard Headquarters moves to li.coderzonebd.com. Please update before December 21, 2026: older versions stop reaching Headquarters after that.
 
 = 1.4.2 =
 Security fix for the admin screens and a fix for a connection loop after API key changes. Recommended for all sites.

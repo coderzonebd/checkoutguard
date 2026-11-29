@@ -92,6 +92,69 @@ function cg_get_root_domain($url)
 }
 
 /**
+ * Whether the former HQ host may still be tried. Only before
+ * CG_HQ_LEGACY_FALLBACK_UNTIL: after that date czbd.app may belong to someone
+ * else, and the plugin must never send the API key, customer phone numbers or
+ * site data there.
+ *
+ * @return bool
+ */
+function cg_hq_legacy_fallback_allowed()
+{
+    if (!defined('CG_HQ_LEGACY_URL') || !defined('CG_HQ_LEGACY_FALLBACK_UNTIL')) {
+        return false;
+    }
+    // Test hook only.
+    $now = isset($GLOBALS['cg_hq_now_override']) ? (int) $GLOBALS['cg_hq_now_override'] : time();
+    return $now < (int) CG_HQ_LEGACY_FALLBACK_UNTIL;
+}
+
+/**
+ * Whether a transport error means the host could not be reached at all:
+ * DNS (cURL 6), connect (cURL 7) or TLS (cURL 35, 51, 58, 60). A timeout
+ * (cURL 28) is not one of them: the host may have received the request, and a
+ * second attempt would double the wait on the checkout path.
+ *
+ * @param mixed $error
+ * @return bool
+ */
+function cg_hq_is_unreachable_error($error)
+{
+    if (!is_wp_error($error)) {
+        return false;
+    }
+    return (bool) preg_match('/\bcURL error (6|7|35|51|58|60):/', (string) $error->get_error_message());
+}
+
+/**
+ * Sends one request to HQ at CG_HEADQUARTERS_URL. While
+ * cg_hq_legacy_fallback_allowed(), the same request is repeated once on
+ * CG_HQ_LEGACY_URL if the new host is unreachable. Any HTTP answer from the
+ * new host is final. If the former host fails too, the new host's error is
+ * returned.
+ *
+ * Redirects are not followed: a 3xx is returned to the caller as an HTTP
+ * answer (an error in cg_call_hq_api()), so the API key and request body are
+ * never sent to whatever host a redirect points to.
+ *
+ * @param string $path Path starting with /api/v1.
+ * @param array  $args wp_remote_request() arguments.
+ * @return array|WP_Error
+ */
+function cg_hq_remote_request($path, $args)
+{
+    $args['redirection'] = 0;
+    $response = wp_remote_request(CG_HEADQUARTERS_URL . $path, $args);
+    if (cg_hq_is_unreachable_error($response) && cg_hq_legacy_fallback_allowed()) {
+        $legacy = wp_remote_request(CG_HQ_LEGACY_URL . $path, $args);
+        if (!is_wp_error($legacy)) {
+            return $legacy;
+        }
+    }
+    return $response;
+}
+
+/**
  * A centralized function for making API calls to the HQ.
  *
  * @param string $endpoint The API endpoint to call (e.g., '/sites/register').
@@ -113,7 +176,6 @@ function cg_call_hq_api($endpoint, $body = [], $method = 'POST', $require_api_ke
         return $error;
     }
 
-    $api_url = CG_HEADQUARTERS_URL . '/api/v1' . $endpoint;
     $site_domain = cg_get_root_domain(get_site_url());
 
     $headers = [
@@ -148,7 +210,7 @@ function cg_call_hq_api($endpoint, $body = [], $method = 'POST', $require_api_ke
         $args['body'] = json_encode($body);
     }
 
-    $response = wp_remote_request($api_url, $args);
+    $response = cg_hq_remote_request('/api/v1' . $endpoint, $args);
 
     if (is_wp_error($response)) {
         cg_log_api_hit($endpoint, $method, false, null, $response->get_error_message());

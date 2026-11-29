@@ -3,7 +3,7 @@
 Plugin Name: CheckoutGuard
 Plugin URI: https://wordpress.org/plugins/checkoutguard/
 Description: Tracks incomplete WooCommerce checkouts, provides recovery tools, a dashboard, and fraud blocking.
-Version: 1.4.2
+Version: 1.4.3
 Requires Plugins: woocommerce
 WC requires at least: 7.0
 WC tested up to: 11.3.1
@@ -20,19 +20,27 @@ if (!defined('WPINC')) {
 }
 
 
-define('CG_VERSION', '1.4.2');
+define('CG_VERSION', '1.4.3');
 define('CG_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('CG_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('CG_PLUGIN_FILE', __FILE__);
 define('CG_INC_DIR', CG_PLUGIN_DIR . 'includes/');
 define('CG_ADMIN_DIR', CG_INC_DIR . 'admin/');
-define('CG_HEADQUARTERS_URL', 'https://li.czbd.app');
+define('CG_HEADQUARTERS_URL', 'https://li.coderzonebd.com');
+// Former HQ host. czbd.app expires on 2026-12-22 and is not renewed, so after
+// that anyone could own it. It is tried only when li.coderzonebd.com cannot be
+// reached at all (DNS, connect or TLS failure) and only before
+// CG_HQ_LEGACY_FALLBACK_UNTIL; see cg_hq_remote_request() in includes/utils.php.
+define('CG_HQ_LEGACY_URL', 'https://li.czbd.app');
+// 2026-12-21T00:00:00Z, one day before the czbd.app expiry.
+define('CG_HQ_LEGACY_FALLBACK_UNTIL', 1797811200);
 define('CG_PRODUCT_SLUG', 'checkoutguard');
 // Ed25519 public key used to verify the signature on GET /sites/status
 // responses (see cg_verify_signed_payload() in includes/utils.php) — public
 // keys are meant to ship embedded in the client, there's no API endpoint
 // that returns it. Printed on every backend boot ("Public Key (distribute
-// with your Client SDKs)"). This is li.czbd.app's production key.
+// with your Client SDKs)"). This is the production HQ key
+// (li.coderzonebd.com signs with the same key the former host used).
 define('CG_HQ_PUBLIC_KEY', 'moCeddoQduMFpYidLIf+yOXH7fZwo+J99JNl0c750DA=');
 define('CG_WHATSAPP_URL', 'https://chat.whatsapp.com/JBc983oZeeMKVavdI3cgMl');
 define('CG_WHATSAPP_CONTACT1', 'https://wa.me/8801885660190');
