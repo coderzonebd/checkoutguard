@@ -787,7 +787,8 @@ function cg_recover_order_ajax_handler()
         return;
     }
     try {
-        $result = cg_recover_order_from_entry($entry_id);
+        $confirm_partial = !empty($_POST['confirm_partial']) && $_POST['confirm_partial'] === '1';
+        $result = cg_recover_order_from_entry($entry_id, $confirm_partial);
     } finally {
         cg_recover_release_lock($entry_id, $lock);
     }
@@ -800,6 +801,153 @@ function cg_recover_order_ajax_handler()
 }
 
 /**
+ * Splits an entry's cart into the lines that can still be ordered and the
+ * lines whose product no longer exists. Read-only: creates, saves and
+ * changes nothing.
+ *
+ * Names of left-out lines are checkout data: tags are stripped and the name
+ * is cut to 100 characters; callers must still escape it for output.
+ *
+ * @return array{lines: array, skipped: array, cart_count: int, cart_total: float, kept_total: float}
+ */
+function cg_recover_resolve_cart($entry)
+{
+    $cart_items = json_decode((string) $entry->cart_details, true);
+    $lines = array();
+    $skipped = array();
+    $cart_count = 0;
+    $line_sum = 0.0;
+    $kept_total = 0.0;
+    if (is_array($cart_items)) {
+        foreach ($cart_items as $item_data) {
+            if (!is_array($item_data)) {
+                continue;
+            }
+            $cart_count++;
+            $qty = !empty($item_data['quantity']) ? (int) $item_data['quantity'] : 1;
+            $line_sum += isset($item_data['line_total']) && is_numeric($item_data['line_total']) ? (float) $item_data['line_total'] : 0.0;
+            $product_id_to_load = !empty($item_data['variation_id']) ? $item_data['variation_id'] : ($item_data['product_id'] ?? 0);
+            $product = wc_get_product($product_id_to_load);
+            if ($product) {
+                $lines[] = array($product, $qty);
+                $kept_total += (float) $product->get_price() * $qty;
+                continue;
+            }
+            $name = isset($item_data['name']) && is_scalar($item_data['name']) ? trim(wp_strip_all_tags((string) $item_data['name'])) : '';
+            if (function_exists('mb_substr')) {
+                $name = mb_substr($name, 0, 100);
+            } else {
+                $name = substr($name, 0, 100);
+            }
+            $skipped[] = array(
+                'name' => $name !== '' ? $name : sprintf(__('Product #%d', 'checkoutguard'), (int) $product_id_to_load),
+                'product_id' => (int) $product_id_to_load,
+                'quantity' => $qty,
+            );
+        }
+    }
+    $cart_total = isset($entry->cart_value) && (float) $entry->cart_value > 0 ? (float) $entry->cart_value : $line_sum;
+    return array(
+        'lines' => $lines,
+        'skipped' => $skipped,
+        'cart_count' => $cart_count,
+        'cart_total' => round($cart_total, 2),
+        'kept_total' => round($kept_total, 2),
+    );
+}
+
+/**
+ * "X ×1, Y ×2" for the left-out lines (plain text, not escaped).
+ */
+function cg_recover_skipped_list($skipped)
+{
+    $parts = array();
+    foreach ($skipped as $s) {
+        $parts[] = $s['name'] . ' ×' . (int) $s['quantity'];
+    }
+    return implode(', ', $parts);
+}
+
+/**
+ * Read-only preview for the Recover button: which cart lines would be left
+ * out and the two totals. Creates no order and changes no stock, usage or
+ * entry, so the confirm dialog can be shown before anything happens.
+ */
+function cg_recover_preview_ajax_handler()
+{
+    check_ajax_referer('cg_recover_order_nonce', 'nonce');
+    if (!current_user_can('manage_woocommerce')) {
+        wp_send_json_error(array('message' => __('You do not have permission to perform this action.', 'checkoutguard')));
+        return;
+    }
+    if (!cg_is_pro_plan()) {
+        wp_send_json_error(array('message' => __('This feature requires a Pro plan. Please upgrade to access it.', 'checkoutguard')), 403);
+        return;
+    }
+    if (!isset($_POST['entry_id']) || !is_numeric($_POST['entry_id'])) {
+        wp_send_json_error(array('message' => __('Invalid ID provided.', 'checkoutguard')));
+        return;
+    }
+    $result = cg_recover_preview_entry(intval($_POST['entry_id']));
+    if ($result['success']) {
+        wp_send_json_success($result['data']);
+    } else {
+        wp_send_json_error($result['data']);
+    }
+    wp_die();
+}
+
+/**
+ * @return array{success: bool, data: array}
+ */
+function cg_recover_preview_entry($entry_id)
+{
+    global $wpdb;
+    $table_name = $wpdb->prefix . 'cg_incomplete_checkouts';
+    $entry = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table_name} WHERE id = %d", $entry_id));
+    if (!$entry) {
+        return array('success' => false, 'data' => array('message' => __('Incomplete checkout entry not found.', 'checkoutguard')));
+    }
+    $cart = cg_recover_resolve_cart($entry);
+    $skipped = array();
+    foreach ($cart['skipped'] as $s) {
+        $skipped[] = array('name' => $s['name'], 'quantity' => $s['quantity']);
+    }
+    return array('success' => true, 'data' => array(
+        'skipped' => $skipped,
+        'skipped_count' => count($skipped),
+        'kept_count' => count($cart['lines']),
+        'cart_total' => $cart['cart_total'],
+        'order_total' => $cart['kept_total'],
+        'cart_total_text' => html_entity_decode(wp_strip_all_tags(wc_price($cart['cart_total'])), ENT_QUOTES, 'UTF-8'),
+        'order_total_text' => html_entity_decode(wp_strip_all_tags(wc_price($cart['kept_total'])), ENT_QUOTES, 'UTF-8'),
+    ));
+}
+
+/**
+ * Shows the "partial recover" warning once to the admin who recovered.
+ * Hooked to 'admin_notices'.
+ */
+function cg_render_partial_recover_notice()
+{
+    if (!current_user_can('manage_woocommerce')) {
+        return;
+    }
+    $key = 'cg_partial_recover_notice_' . get_current_user_id();
+    $data = get_transient($key);
+    if (!is_array($data) || empty($data['order_id'])) {
+        return;
+    }
+    delete_transient($key);
+    echo '<div class="notice notice-warning is-dismissible"><p>' . esc_html(sprintf(
+        /* translators: 1: order number, 2: number of products left out */
+        _n('Order #%1$d was created, but %2$d product was not found and was left out. Details are in the order note.', 'Order #%1$d was created, but %2$d products were not found and were left out. Details are in the order note.', (int) $data['skipped'], 'checkoutguard'),
+        (int) $data['order_id'],
+        (int) $data['skipped']
+    )) . '</p></div>';
+}
+
+/**
  * Reads the entry and creates the order from it. Call it only while holding
  * the entry's Recover lock: the entry is read here, under the lock, so a
  * click that got the lock after another click finished sees the entry
@@ -807,7 +955,7 @@ function cg_recover_order_ajax_handler()
  *
  * @return array{success: bool, data: array}
  */
-function cg_recover_order_from_entry($entry_id)
+function cg_recover_order_from_entry($entry_id, $confirm_partial = false)
 {
     global $wpdb;
     $table_name = $wpdb->prefix . 'cg_incomplete_checkouts';
@@ -827,22 +975,27 @@ function cg_recover_order_from_entry($entry_id)
         // Resolve the cart before creating the order: wc_create_order() saves
         // the order at once, and a cart with nothing to add (empty, never
         // captured, or only products deleted since) must not leave one.
-        $cart_items = json_decode((string) $entry->cart_details, true);
-        $lines = array();
-        if (is_array($cart_items)) {
-            foreach ($cart_items as $item_data) {
-                if (!is_array($item_data)) {
-                    continue;
-                }
-                $product_id_to_load = !empty($item_data['variation_id']) ? $item_data['variation_id'] : ($item_data['product_id'] ?? 0);
-                $product = wc_get_product($product_id_to_load);
-                if ($product) {
-                    $lines[] = array($product, !empty($item_data['quantity']) ? (int) $item_data['quantity'] : 1);
-                }
-            }
-        }
+        $cart = cg_recover_resolve_cart($entry);
+        $lines = $cart['lines'];
+        $skipped = $cart['skipped'];
         if (empty($lines)) {
+            if ($cart['cart_count'] > 0) {
+                // #44: every product in the cart is gone; say so plainly.
+                throw new Exception(__('None of the products in this cart exist any more, so no order was created.', 'checkoutguard'));
+            }
             throw new Exception(__('No cart items found in the incomplete checkout entry.', 'checkoutguard'));
+        }
+        // Some products are gone: create nothing until the admin has seen
+        // what will be left out and confirmed (the preview dialog).
+        if (!empty($skipped) && !$confirm_partial) {
+            return array('success' => false, 'data' => array(
+                'message' => sprintf(
+                    _n('%d product in this cart no longer exists. Confirm to create the order with the remaining products.', '%d products in this cart no longer exist. Confirm to create the order with the remaining products.', count($skipped), 'checkoutguard'),
+                    count($skipped)
+                ),
+                'needs_confirm' => true,
+                'skipped_items' => count($skipped),
+            ));
         }
 
         // Created as pending and moved to Processing only in the final save
@@ -891,11 +1044,27 @@ function cg_recover_order_from_entry($entry_id)
             true
         );
 
+        $admin_notes_add = sprintf(__('Recovered as WC Order #%d on %s.', 'checkoutguard'), $order_id, current_time('mysql'));
+        if (!empty($skipped)) {
+            // Private note only (is_customer_note false): the customer gets no
+            // extra email about it, only WooCommerce's normal order email.
+            $partial_note = sprintf(
+                'Partial recover: %d item(s) unavailable (%s). Cart total %s → order total %s.',
+                count($skipped),
+                cg_recover_skipped_list($skipped),
+                wc_format_decimal($cart['cart_total'], wc_get_price_decimals()),
+                wc_format_decimal($order->get_total(), wc_get_price_decimals())
+            );
+            $order->add_order_note($partial_note, false, false);
+            $admin_notes_add .= ' ' . $partial_note;
+            set_transient('cg_partial_recover_notice_' . get_current_user_id(), array('order_id' => $order_id, 'skipped' => count($skipped)), HOUR_IN_SECONDS);
+        }
+
         $update_data = array(
             'status' => 'recovered',
             'recovered_order_id' => $order_id,
             'updated_at' => current_time('mysql'),
-            'admin_notes' => trim($entry->admin_notes . "\n" . sprintf(__('Recovered as WC Order #%d on %s.', 'checkoutguard'), $order_id, current_time('mysql')))
+            'admin_notes' => trim($entry->admin_notes . "\n" . $admin_notes_add)
         );
 
         // Guarded by the status read above: a second Recover click on the
@@ -924,6 +1093,7 @@ function cg_recover_order_from_entry($entry_id)
         return array('success' => true, 'data' => array(
             'message' => sprintf(__('Order #%s created successfully from incomplete checkout ID %d and set to Processing.', 'checkoutguard'), $order_id, $entry_id),
             'order_id' => $order_id,
+            'skipped_items' => count($skipped),
             'edit_order_url' => admin_url('post.php?post=' . $order_id . '&action=edit')
         ));
 

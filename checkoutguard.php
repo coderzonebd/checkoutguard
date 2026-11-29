@@ -166,6 +166,8 @@ function cg_init_plugin()
     add_action('wp_ajax_cg_get_checkout_details', 'cg_get_incomplete_checkout_details_ajax_handler');
     add_action('wp_ajax_cg_get_incomplete_checkout_details', 'cg_get_incomplete_checkout_details_ajax_handler');
     add_action('wp_ajax_cg_recover_order', 'cg_recover_order_ajax_handler');
+    add_action('wp_ajax_cg_recover_preview', 'cg_recover_preview_ajax_handler');
+    add_action('admin_notices', 'cg_render_partial_recover_notice');
     add_action('wp_ajax_cg_mark_hold', 'cg_mark_hold_ajax_handler');
     add_action('wp_ajax_cg_mark_cancelled', 'cg_mark_cancelled_ajax_handler');
     add_action('wp_ajax_cg_fetch_dashboard_data', 'cg_fetch_dashboard_data_ajax_handler');

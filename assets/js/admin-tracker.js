@@ -129,7 +129,11 @@
 
         var message = document.createElement('p');
         message.className = 'cg-confirm-dialog__message';
+        // textContent only: messages may carry checkout data (product names).
         message.textContent = opts.message || '';
+        if (opts.preLine) {
+            message.style.whiteSpace = 'pre-line';
+        }
 
         dialog.appendChild(title);
         dialog.appendChild(message);
@@ -715,7 +719,34 @@ jQuery(function ($) {
     $(document).on('click', '.cg-recover-order', function (e) {
 
         e.preventDefault();
-        handleRowAction(this, 'Are you sure you want to recover this as a new WooCommerce order?', 'cg_recover_order', cg_admin_params.recover_order_nonce);
+        const button = this;
+        const entryId = $(button).data('id');
+        if (!entryId) return;
+        // Read-only preview first: if some products are gone, show what will
+        // be left out and both totals before any order is created.
+        $.post(cg_admin_params.ajax_url, { action: 'cg_recover_preview', nonce: cg_admin_params.recover_order_nonce, entry_id: entryId })
+            .done(async function (response) {
+                const d = response && response.success ? response.data : null;
+                if (d && d.skipped_count > 0 && d.kept_count > 0) {
+                    const names = d.skipped.map(function (s) { return '• ' + String(s.name) + ' ×' + parseInt(s.quantity, 10); }).join('\n');
+                    const ok = await cgConfirm.show({
+                        title: 'Some products were not found',
+                        message: 'These products no longer exist and will not be added:\n' + names +
+                            '\n\nCart total: ' + String(d.cart_total_text) + '\nNew order total: ' + String(d.order_total_text),
+                        preLine: true,
+                        confirmText: 'Create order with the rest',
+                        cancelText: 'Cancel',
+                        danger: true
+                    });
+                    if (!ok) return;
+                    handleRowAction(button, false, 'cg_recover_order', cg_admin_params.recover_order_nonce, { confirm_partial: '1' });
+                    return;
+                }
+                handleRowAction(button, 'Are you sure you want to recover this as a new WooCommerce order?', 'cg_recover_order', cg_admin_params.recover_order_nonce);
+            })
+            .fail(function () {
+                cgToast.error('An AJAX error occurred. Please check the browser console.');
+            });
     });
 
 
