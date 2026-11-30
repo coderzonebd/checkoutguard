@@ -91,8 +91,8 @@ function cg_render_fraud_blocker_page()
                 <form class="cg-blocker-form" data-block-type="ip">
                     <input type="hidden" name="nonce" value="<?php echo esc_attr($ajax_nonce); ?>">
                     <p><label
-                            for="cg_block_ip"><?php _e('IP Address to Block:', 'checkoutguard'); ?></label><br><input
-                            type="text" name="value" class="regular-text" placeholder="e.g., 192.168.1.100"></p>
+                            for="cg_block_ip"><?php _e('IP or CIDR range (e.g. 103.10.20.0/24, 2001:db8::/64):', 'checkoutguard'); ?></label><br><input
+                            type="text" name="value" class="regular-text" placeholder="<?php esc_attr_e('IP or CIDR range (e.g. 103.10.20.0/24, 2001:db8::/64)', 'checkoutguard'); ?>"></p>
                     <p><label
                             for="cg_block_ip_reason"><?php _e('Reason (Optional):', 'checkoutguard'); ?></label><br><textarea
                             name="reason" rows="2" class="large-text"></textarea></p>
@@ -722,10 +722,7 @@ function cg_render_popup_block_buttons($ip, $email, $phone, $device_fp = '', $ad
     $items = [];
 
     if (!empty($ip)) {
-        $is_blocked = $wpdb->get_var($wpdb->prepare(
-            "SELECT id FROM {$wpdb->prefix}cg_blocked_ips WHERE ip_address = %s AND (expires_at IS NULL OR expires_at > %s) LIMIT 1",
-            $ip, $now
-        ));
+        $is_blocked = cg_ip_is_blocked($ip, $now);
         $is_protected = function_exists('cg_is_protected_ip') && cg_is_protected_ip($ip);
         $ip_label = __('IP', 'checkoutguard');
         if (function_exists('cg_is_cloudflare_ip') && cg_is_cloudflare_ip($ip)) {
@@ -737,6 +734,7 @@ function cg_render_popup_block_buttons($ip, $email, $phone, $device_fp = '', $ad
             'label'     => $ip_label,
             'icon'      => 'dashicons-admin-site-alt3',
             'blocked'   => (bool) $is_blocked,
+            'range'     => cg_get_ip_block_range($is_blocked),
             'protected' => $is_protected,
         ];
     }
@@ -817,6 +815,8 @@ function cg_render_popup_block_buttons($ip, $email, $phone, $device_fp = '', $ad
                     </div>
                     <?php if (!empty($item['protected'])): ?>
                         <span class="cg-badge" style="background:#e0f2fe;color:#0369a1;padding:3px 8px;border-radius:4px;font-size:11px;font-weight:600;"><?php _e('Protected Gateway', 'checkoutguard'); ?></span>
+                    <?php elseif (!empty($item['range'])): ?>
+                        <span class="cg-blocked-by-range"><?php printf(esc_html__('Blocked by range %s (remove it in Fraud Blocker)', 'checkoutguard'), esc_html($item['range'])); ?></span>
                     <?php elseif ($item['blocked']): ?>
                         <button type="button" class="button button-small cg-popup-unblock-btn" data-block-type="<?php echo esc_attr($item['type']); ?>" data-value="<?php echo esc_attr($item['value']); ?>" data-nonce="<?php echo esc_attr($unblock_nonce); ?>"<?php if (!empty($item['device_info'])): ?> data-device-info="<?php echo esc_attr($item['device_info']); ?>"<?php endif; ?>>
                             <span class="dashicons dashicons-unlock"></span> <?php _e('Unblock', 'checkoutguard'); ?>

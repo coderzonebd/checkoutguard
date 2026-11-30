@@ -4,7 +4,7 @@ Tags: woocommerce, abandoned cart, checkout, invoice, fraud blocker
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.4.2
+Stable tag: 1.4.3
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -307,6 +307,13 @@ After installation, go to **CheckoutGuard > Settings** and click **Sync Now**. I
 9. WordPress Dashboard widget (screenshot-9.png)
 
 == Changelog ==
+
+= 1.4.3 =
+* New: the IP blocklist accepts IPv4 and IPv6 ranges in CIDR format (for example 103.10.20.0/24 or 2001:db8::/64); every address inside an active range is blocked at checkout.
+* Changed: the same range-aware lookup is used by auto-block (no extra entry when the address is already inside a blocked range), the order meta box, the order popup and the single-order screen. The single-order screen now also ignores expired IP blocks, like checkout already did.
+* Changed: CSV import checks single IPs the same way as a manual add, so protected addresses (for example 127.0.0.1, private ranges, Cloudflare) are skipped instead of imported. A single IP is stored in canonical form, and an IPv4-mapped IPv6 address (::ffff:a.b.c.d) is stored and checked as IPv4, in add, import and the checkout lookup.
+* Changed: on the order screen and the order popup, an IP that is only blocked by a range shows "Blocked by range" with the range instead of an Unblock button (remove the range in Fraud Blocker).
+* Fix: removing a blocklist item that is not stored no longer lowers the plan usage count.
 
 = 1.4.2 =
 * Security: order data shown by the admin JavaScript on CheckoutGuard screens is now escaped (XSS fix).

@@ -129,14 +129,13 @@ function cg_handle_add_blocked_item_ajax()
         case 'ip':
             $table_name = $wpdb->prefix . 'cg_blocked_ips';
             $column_name = 'ip_address';
-            if (!empty($value) && !filter_var($value, FILTER_VALIDATE_IP)) {
-                wp_send_json_error(['message' => __('Invalid IP address format.', 'checkoutguard')]);
+            // Single address or CIDR range; a range is stored in canonical form.
+            $normalized = cg_normalize_ip_block_value($value);
+            if (is_wp_error($normalized)) {
+                wp_send_json_error(['message' => $normalized->get_error_message()]);
                 return;
             }
-            if (cg_is_protected_ip($value)) {
-                wp_send_json_error(['message' => __('This IP address belongs to Cloudflare, a server gateway, or an administrator and cannot be blocked.', 'checkoutguard')]);
-                return;
-            }
+            $value = $normalized;
             break;
         case 'email':
             $table_name = $wpdb->prefix . 'cg_blocked_emails';
@@ -243,7 +242,12 @@ function cg_handle_add_blocked_item_ajax()
         $new_item_id = $wpdb->insert_id;
         $item = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$table_name} WHERE id = %d", $new_item_id));
         $html = cg_get_blocked_list_item_html($item, $column_name, $block_type);
-        wp_send_json_success(['html' => $html]);
+        $response = ['html' => $html];
+        if ($block_type === 'ip') {
+            // Show the stored (normalized) value, e.g. a range saved as its network address.
+            $response['message'] = sprintf(__('Blocked: %s', 'checkoutguard'), $value);
+        }
+        wp_send_json_success($response);
     } else {
         wp_send_json_error(['message' => __('Database error.', 'checkoutguard')]);
     }
@@ -320,14 +324,31 @@ function cg_handle_delete_blocked_item_ajax()
     // Otherwise, delete by value (from the order meta box "Unblock" button)
     elseif (!empty($value_to_delete)) {
         $deleted = $wpdb->delete($table_name, [$column_name => $value_to_delete], ['%s']);
+        // No exact row, but the IP is inside a blocked range: the range is
+        // not removed here and the usage count is left unchanged.
+        if ($deleted === 0 && $block_type === 'ip') {
+            $range_id = cg_ip_is_blocked($value_to_delete);
+            if ($range_id) {
+                $range = $wpdb->get_var($wpdb->prepare("SELECT ip_address FROM {$table_name} WHERE id = %d", $range_id));
+                wp_send_json_error(['message' => sprintf(
+                    /* translators: %s: blocked CIDR range */
+                    __('This IP is blocked by the range %s. Remove the range in Fraud Blocker.', 'checkoutguard'),
+                    $range
+                )]);
+                return;
+            }
+        }
     } else {
         wp_send_json_error(['message' => __('No item ID or value provided for deletion.', 'checkoutguard')]);
         return;
     }
 
-    if ($deleted !== false) {
+    if ($deleted) {
+        // Only a row that was really deleted frees a plan-limit slot.
         cg_decrement_usage_count($action_type);
         wp_send_json_success(['message' => __('Item removed from blocklist.', 'checkoutguard')]);
+    } elseif ($deleted === 0) {
+        wp_send_json_error(['message' => __('This item is not in the blocklist.', 'checkoutguard')]);
     } else {
         wp_send_json_error(['message' => __('Could not remove item from the database.', 'checkoutguard')]);
     }
@@ -726,9 +747,15 @@ function cg_handle_import_blocklist()
         }
 
         // Validate based on type
-        if ($block_type === 'ip' && !filter_var($value, FILTER_VALIDATE_IP)) {
-            $skipped++;
-            continue;
+        if ($block_type === 'ip') {
+            // Single IP or CIDR range: the same validator as a manual add
+            // (format, prefix limits, protected IPs), stored normalized.
+            $normalized = cg_normalize_ip_block_value($value);
+            if (is_wp_error($normalized)) {
+                $skipped++;
+                continue;
+            }
+            $value = $normalized;
         }
         if ($block_type === 'email' && !is_email($value)) {
             $skipped++;

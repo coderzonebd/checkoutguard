@@ -144,11 +144,8 @@ function cg_render_fraud_blocker_meta_box_content($post_or_order_object)
     $items = [];
 
     if ($ip_address) {
-        $is_blocked = (bool) $wpdb->get_var($wpdb->prepare(
-            "SELECT id FROM {$wpdb->prefix}cg_blocked_ips WHERE ip_address = %s AND (expires_at IS NULL OR expires_at > %s) LIMIT 1",
-            $ip_address, $now
-        ));
-        $items[] = ['type' => 'ip', 'value' => $ip_address, 'label' => 'IP', 'blocked' => $is_blocked];
+        $ip_block_id = cg_ip_is_blocked($ip_address, $now);
+        $items[] = ['type' => 'ip', 'value' => $ip_address, 'label' => 'IP', 'blocked' => (bool) $ip_block_id, 'range' => cg_get_ip_block_range($ip_block_id)];
     }
 
     if ($email) {
@@ -202,7 +199,9 @@ function cg_render_fraud_blocker_meta_box_content($post_or_order_object)
         <div class="cg-order-blocker-row">
             <div class="cg-order-blocker-label"><strong><?php echo esc_html($item['label']); ?>:</strong> <?php echo esc_html($short_val); ?></div>
             <div class="cg-order-blocker-action">
-                <?php if ($item['blocked']): ?>
+                <?php if (!empty($item['range'])): ?>
+                    <span class="cg-blocked-by-range"><?php printf(esc_html__('Blocked by range %s (remove it in Fraud Blocker)', 'checkoutguard'), esc_html($item['range'])); ?></span>
+                <?php elseif ($item['blocked']): ?>
                     <button type="button" class="button cg-unblock-from-order" data-block-type="<?php echo esc_attr($item['type']); ?>" data-value="<?php echo esc_attr($item['value']); ?>" data-nonce="<?php echo esc_attr($unblock_nonce); ?>"<?php if (!empty($item['device_info'])): ?> data-device-info="<?php echo esc_attr($item['device_info']); ?>"<?php endif; ?>><span class="dashicons dashicons-unlock"></span> Unblock</button>
                 <?php else: ?>
                     <button type="button" class="button cg-block-from-order" data-block-type="<?php echo esc_attr($item['type']); ?>" data-value="<?php echo esc_attr($item['value']); ?>" data-nonce="<?php echo esc_attr($block_nonce); ?>"<?php if (!empty($item['device_info'])): ?> data-device-info="<?php echo esc_attr($item['device_info']); ?>"<?php endif; ?>><span class="dashicons dashicons-shield-alt"></span> Block</button>
