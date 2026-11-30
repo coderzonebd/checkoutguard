@@ -342,9 +342,19 @@ function cg_maybe_run_migrations()
 {
     $installed_ver = get_option('cg_db_version', '1.0.0');
     if (version_compare($installed_ver, CG_VERSION, '<')) {
+        // One request runs the upgrade at a time; the others skip it and
+        // try again on a later request. A lock older than 10 minutes is
+        // treated as left over from a request that died.
+        if (!add_option('cg_migration_lock', time(), '', 'no')) {
+            if ((int) get_option('cg_migration_lock', 0) > time() - 10 * MINUTE_IN_SECONDS) {
+                return;
+            }
+            update_option('cg_migration_lock', time(), false);
+        }
         cg_create_database_tables();
         cg_create_blocked_orders_table();
         cg_upgrade_fraud_tables();
+        cg_migrate_canonical_ip_rows();
 
         // Seed default options if missing
         $options = get_option('cg_plugin_options', []);
@@ -369,7 +379,66 @@ function cg_maybe_run_migrations()
         }
 
         update_option('cg_db_version', CG_VERSION);
+        delete_option('cg_migration_lock');
     }
 }
 add_action('init', 'cg_maybe_run_migrations', 5);
+
+/**
+ * Rewrites single-address IP blocklist rows to the canonical form that
+ * cg_normalize_ip_block_value() stores (rows written before 1.4.3 kept the
+ * address as typed), and removes rows that become duplicates. Range rows
+ * and values that are not a valid address are left as they are. When a
+ * duplicate is removed, the kept row takes the later expiry (or none).
+ * Usage counts are not changed here (no HQ call during init); the number
+ * of removed duplicates is added to the cg_ipv6_legacy_dupes_removed
+ * option instead. Runs in batches; safe to run again.
+ */
+function cg_migrate_canonical_ip_rows()
+{
+    global $wpdb;
+    $table = $wpdb->prefix . 'cg_blocked_ips';
+    if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $table)) !== $table) {
+        return;
+    }
+    $has_expiry = (bool) $wpdb->get_results("SHOW COLUMNS FROM {$table} LIKE 'expires_at'");
+    $last_id = 0;
+    $batch = 500;
+    $removed = 0;
+    do {
+        $cols = $has_expiry ? 'id, ip_address, expires_at' : 'id, ip_address';
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT {$cols} FROM {$table} WHERE id > %d AND ip_address NOT LIKE %s ORDER BY id ASC LIMIT %d",
+            $last_id, '%/%', $batch
+        ));
+        foreach ((array) $rows as $row) {
+            $last_id = (int) $row->id;
+            $canonical = cg_ip_canonical($row->ip_address);
+            if ($canonical === '' || $canonical === $row->ip_address) {
+                continue;
+            }
+            // The column collation ignores case, so this also finds another
+            // spelling of the same address that differs only in case.
+            $twin = $wpdb->get_row($wpdb->prepare(
+                "SELECT " . ($has_expiry ? 'id, expires_at' : 'id') . " FROM {$table} WHERE ip_address = %s AND id <> %d LIMIT 1",
+                $canonical, $row->id
+            ));
+            if ($twin) {
+                if ($has_expiry && $twin->expires_at !== null
+                    && ($row->expires_at === null || $row->expires_at > $twin->expires_at)) {
+                    $wpdb->update($table, ['expires_at' => $row->expires_at], ['id' => (int) $twin->id]);
+                }
+                if ($wpdb->delete($table, ['id' => (int) $row->id], ['%d'])) {
+                    $removed++;
+                }
+                continue;
+            }
+            $wpdb->update($table, ['ip_address' => $canonical], ['id' => (int) $row->id], ['%s'], ['%d']);
+        }
+    } while (count((array) $rows) === $batch);
+    if ($removed > 0) {
+        $total = (int) get_option('cg_ipv6_legacy_dupes_removed', 0) + $removed;
+        update_option('cg_ipv6_legacy_dupes_removed', $total, false);
+    }
+}
 

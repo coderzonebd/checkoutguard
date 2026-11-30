@@ -775,6 +775,23 @@ function cg_ip_to_bin($ip)
 }
 
 /**
+ * Returns the canonical form of a single IP address as stored in the
+ * blocklist (inet_ntop of the packed form; IPv4-mapped IPv6 becomes IPv4),
+ * or '' when $ip is not a valid address (for example with a zone id).
+ *
+ * @return string
+ */
+function cg_ip_canonical($ip)
+{
+    $bin = cg_ip_to_bin($ip);
+    if ($bin === false) {
+        return '';
+    }
+    $canonical = inet_ntop($bin);
+    return $canonical === false ? '' : $canonical;
+}
+
+/**
  * Parses a CIDR range such as 203.0.113.0/24 or 2001:db8::/32.
  *
  * @return array|false ['net' => packed network (host bits cleared),
@@ -991,11 +1008,14 @@ function cg_ip_is_blocked($ip, $now = null)
     if ($bin === false) {
         return 0;
     }
-    // A mapped ::ffff:a.b.c.d request also matches an exact IPv4 row.
-    if (strlen($bin) === 4 && strpos($ip, ':') !== false) {
+    // Rows are stored canonical, so look up the canonical spelling of the
+    // request too (long form, leading zeros, upper case, and a mapped
+    // ::ffff:a.b.c.d request against an exact IPv4 row).
+    $canonical = inet_ntop($bin);
+    if ($canonical !== false && $canonical !== $ip) {
         $id = $wpdb->get_var($wpdb->prepare(
             "SELECT id FROM {$table} WHERE ip_address = %s AND (expires_at IS NULL OR expires_at > %s) LIMIT 1",
-            inet_ntop($bin), $now
+            $canonical, $now
         ));
         if ($id) {
             return (int) $id;
