@@ -44,6 +44,8 @@ if (!empty($options['delete_on_uninstall'])) {
     delete_option('cg_sitekey_backoff_step');
     delete_option('cg_sitekey_recent_calls');
     delete_option('cg_sitekey_retry_lock');
+    delete_option('cg_ipv6_legacy_dupes_removed');
+    delete_option('cg_migration_lock');
     delete_transient('cg_key_requested');
 
     // Invoice numbering sequences and free-tier usage counters are stored
