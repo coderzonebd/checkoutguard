@@ -15,7 +15,8 @@
  * Run on a local throwaway test site only (never production):
  *   wp eval-file tests/qa/ip-legacy-ipv6-tests.php
  * Uses RFC 3849 / RFC 5737 documentation addresses only, deletes its rows at
- * the end, restores cg_db_version, cg_plugin_options and cg_api_cache.
+ * the end, restores cg_db_version, cg_plugin_options, cg_api_cache and
+ * cg_ipv6_legacy_dupes_removed.
  * No HQ call.
  */
 if (!defined('ABSPATH')) {
@@ -76,6 +77,7 @@ add_filter('pre_http_request', function () {
 
 $opt_before = get_option('cg_plugin_options', '__none__');
 $dbv_before = get_option('cg_db_version', '__none__');
+$dup_before = get_option('cg_ipv6_legacy_dupes_removed', '__none__');
 $cache_before = get_transient('cg_api_cache');
 set_transient('cg_api_cache', ['limits' => ['fraud_ips' => 1000], 'usage' => ['fraud_ips' => 0]], HOUR_IN_SECONDS);
 $usage = function () {
@@ -225,6 +227,11 @@ if ($dbv_before === '__none__') {
     delete_option('cg_db_version');
 } else {
     update_option('cg_db_version', $dbv_before);
+}
+if ($dup_before === '__none__') {
+    delete_option('cg_ipv6_legacy_dupes_removed');
+} else {
+    update_option('cg_ipv6_legacy_dupes_removed', $dup_before, false);
 }
 if ($cache_before === false) {
     delete_transient('cg_api_cache');
