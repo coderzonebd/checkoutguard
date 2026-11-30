@@ -1701,7 +1701,7 @@ jQuery(function ($) {
                         list.find('.cg-no-items').remove();
                         list.prepend(response.data.html);
                         $form[0].reset();
-                        cgToast.success('Item added successfully.');
+                        cgToast.success((response.data && response.data.message) || 'Item added successfully.');
                     } else {
                         if (response.data && response.data.limit_reached) {
                             cgToast.errorHtml(response.data.message, 10000);

@@ -189,10 +189,7 @@ function cg_enqueue_admin_assets($hook_suffix)
                 $cg_order = wc_get_order($order_id);
                 $ip_address = $cg_order ? $cg_order->get_customer_ip_address() : '';
                 if ($ip_address) {
-                    $result = $wpdb->get_var($wpdb->prepare(
-                        "SELECT id FROM {$wpdb->prefix}cg_blocked_ips WHERE ip_address = %s",
-                        $ip_address
-                    ));
+                    $result = cg_ip_is_blocked($ip_address);
                     if ($result) {
                         $is_blocked = true;
                     }

@@ -136,7 +136,10 @@ function cg_maybe_auto_block($ip, $email, $phone)
             $ip, $since
         ));
         if ($count >= $max_attempts) {
-            $exists = $wpdb->get_var($wpdb->prepare(
+            // Already blocked by an active exact row or an active range: no new row.
+            // The exact lookup below also sees expired rows, because ip_address is
+            // UNIQUE and a second exact row cannot be inserted until cleanup runs.
+            $exists = cg_ip_is_blocked($ip) || $wpdb->get_var($wpdb->prepare(
                 "SELECT id FROM {$wpdb->prefix}cg_blocked_ips WHERE ip_address = %s",
                 $ip
             ));
@@ -1115,10 +1118,8 @@ class CG_Validation_Engine
 
             // IP Blocklist
             if (!empty($context->ip)) {
-                $is_ip_blocked = $wpdb->get_var($wpdb->prepare(
-                    "SELECT id FROM {$wpdb->prefix}cg_blocked_ips WHERE ip_address = %s AND (expires_at IS NULL OR expires_at > %s) LIMIT 1",
-                    $context->ip, $now
-                ));
+                // Exact address first, then CIDR ranges (IPv4 and IPv6).
+                $is_ip_blocked = cg_ip_is_blocked($context->ip, $now);
                 if ($is_ip_blocked) {
                     cg_log_checkout_attempt($context->ip, $context->email, $context->phone, $context->device_fp, $context->address_hash, 'blocked_ip', "IP: {$context->ip}");
                     cg_maybe_auto_block($context->ip, $context->email, $context->phone);

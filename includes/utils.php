@@ -753,6 +753,267 @@ function cg_ipv4_in_cidr($ip, $cidr)
 }
 
 /**
+ * Converts an IP address to its packed binary form (4 bytes for IPv4,
+ * 16 bytes for IPv6). IPv4-mapped IPv6 addresses (::ffff:a.b.c.d) are
+ * returned as plain IPv4 so one rule matches both notations.
+ *
+ * @return string|false
+ */
+function cg_ip_to_bin($ip)
+{
+    if (!is_string($ip) || $ip === '' || !filter_var($ip, FILTER_VALIDATE_IP)) {
+        return false;
+    }
+    $bin = @inet_pton($ip);
+    if ($bin === false) {
+        return false;
+    }
+    if (strlen($bin) === 16 && substr($bin, 0, 12) === str_repeat("\0", 10) . "\xff\xff") {
+        return substr($bin, 12);
+    }
+    return $bin;
+}
+
+/**
+ * Parses a CIDR range such as 203.0.113.0/24 or 2001:db8::/32.
+ *
+ * @return array|false ['net' => packed network (host bits cleared),
+ *                     'len' => prefix length, 'host_bits' => true when the
+ *                     given address had bits set after the prefix]
+ */
+function cg_parse_cidr($cidr)
+{
+    if (!is_string($cidr) || substr_count($cidr, '/') !== 1) {
+        return false;
+    }
+    list($addr, $len) = explode('/', $cidr);
+    if ($len === '' || !ctype_digit($len) || strlen($len) > 3) {
+        return false;
+    }
+    $bin = cg_ip_to_bin($addr);
+    if ($bin === false) {
+        return false;
+    }
+    $len = (int) $len;
+    $max = strlen($bin) * 8;
+    // A mapped ::ffff:a.b.c.d/N prefix counts the 96 mapped bits.
+    if (strlen($bin) === 4 && strpos($addr, ':') !== false) {
+        if ($len < 96) {
+            return false;
+        }
+        $len -= 96;
+    }
+    if ($len > $max) {
+        return false;
+    }
+    $net = cg_ip_mask_bin($bin, $len);
+    return ['net' => $net, 'len' => $len, 'host_bits' => $net !== $bin];
+}
+
+/**
+ * Keeps the first $len bits of a packed address and zeroes the rest.
+ */
+function cg_ip_mask_bin($bin, $len)
+{
+    $out = '';
+    $bytes = strlen($bin);
+    for ($i = 0; $i < $bytes; $i++) {
+        $bits = max(0, min(8, $len - $i * 8));
+        $mask = $bits === 0 ? 0 : (0xff << (8 - $bits)) & 0xff;
+        $out .= chr(ord($bin[$i]) & $mask);
+    }
+    return $out;
+}
+
+/**
+ * Returns true when $ip (IPv4 or IPv6) is inside the CIDR range $cidr.
+ * A value without "/" is compared as a single address.
+ */
+function cg_ip_in_cidr($ip, $cidr)
+{
+    $ip_bin = cg_ip_to_bin($ip);
+    if ($ip_bin === false || !is_string($cidr)) {
+        return false;
+    }
+    if (strpos($cidr, '/') === false) {
+        return $ip_bin === cg_ip_to_bin($cidr);
+    }
+    $range = cg_parse_cidr($cidr);
+    if ($range === false || strlen($range['net']) !== strlen($ip_bin)) {
+        return false;
+    }
+    return cg_ip_mask_bin($ip_bin, $range['len']) === $range['net'];
+}
+
+/**
+ * Returns true when two parsed ranges share at least one address.
+ */
+function cg_cidr_ranges_overlap($a, $b)
+{
+    if (strlen($a['net']) !== strlen($b['net'])) {
+        return false;
+    }
+    $len = min($a['len'], $b['len']);
+    return cg_ip_mask_bin($a['net'], $len) === cg_ip_mask_bin($b['net'], $len);
+}
+
+/**
+ * Returns true when a CIDR range contains any address that
+ * cg_is_protected_ip() protects: loopback, private networks, the server,
+ * Cloudflare and the logged-in admin.
+ */
+function cg_cidr_covers_protected_ip($cidr)
+{
+    $range = cg_parse_cidr($cidr);
+    if ($range === false) {
+        return true;
+    }
+    $protected = [
+        '127.0.0.1/32', '::1/128',
+        '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16',
+        // Cloudflare IPv4 (same list as cg_is_cloudflare_ip)
+        '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22',
+        '141.101.64.0/18', '108.162.192.0/18', '190.93.240.0/20', '188.114.96.0/20',
+        '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13',
+        '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
+        // Cloudflare IPv6 (official list; 2a06:98c0::/29 is wider than the
+        // 2a06:98c0: prefix in cg_is_cloudflare_ip, which is not changed here)
+        '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32',
+        '2405:8100::/32', '2a06:98c0::/29', '2c0f:f248::/32',
+    ];
+    if (!empty($_SERVER['SERVER_ADDR'])) {
+        $protected[] = $_SERVER['SERVER_ADDR'];
+    }
+    if (is_user_logged_in() && (current_user_can('manage_options') || current_user_can('manage_woocommerce'))) {
+        $protected[] = cg_get_client_ip();
+    }
+    foreach ($protected as $p) {
+        if (strpos($p, '/') === false) {
+            if (cg_ip_in_cidr($p, $cidr)) {
+                return true;
+            }
+            continue;
+        }
+        $pr = cg_parse_cidr($p);
+        if ($pr !== false && cg_cidr_ranges_overlap($range, $pr)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Validates a value for the IP blocklist and returns the form to store.
+ * Accepts a single IPv4/IPv6 address (unchanged) or a CIDR range. A range
+ * is stored as its network address in canonical form, e.g.
+ * 2001:8f8:1e37:15ef::1/64 -> 2001:8f8:1e37:15ef::/64. Allowed prefixes:
+ * /16-/32 for IPv4 and /32-/128 for IPv6.
+ *
+ * @return string|WP_Error
+ */
+function cg_normalize_ip_block_value($value)
+{
+    $value = trim((string) $value);
+    if (strpos($value, '/') === false) {
+        if (!filter_var($value, FILTER_VALIDATE_IP)) {
+            return new WP_Error('cg_ip_invalid', __('Invalid IP address format.', 'checkoutguard'));
+        }
+        // Stored in canonical form; an IPv4-mapped IPv6 address
+        // (::ffff:a.b.c.d) is stored and checked as IPv4.
+        $bin = cg_ip_to_bin($value);
+        if ($bin !== false) {
+            $value = inet_ntop($bin);
+        }
+        if (cg_is_protected_ip($value)) {
+            return new WP_Error('cg_ip_protected', __('This IP address belongs to Cloudflare, a server gateway, or an administrator and cannot be blocked.', 'checkoutguard'));
+        }
+        return $value;
+    }
+    $range = cg_parse_cidr($value);
+    if ($range === false) {
+        return new WP_Error('cg_ip_invalid', __('Invalid IP range. Use CIDR format, for example 203.0.113.0/24 or 2001:db8::/48.', 'checkoutguard'));
+    }
+    $is_v4 = strlen($range['net']) === 4;
+    $min = $is_v4 ? 16 : 32;
+    if ($range['len'] < $min) {
+        return new WP_Error('cg_ip_too_wide', sprintf(__('IP range is too wide. The widest allowed range is /%d.', 'checkoutguard'), $min));
+    }
+    $canonical = inet_ntop($range['net']) . '/' . $range['len'];
+    if (cg_cidr_covers_protected_ip($canonical)) {
+        return new WP_Error('cg_ip_protected', __('This IP range includes Cloudflare, a server gateway, a private network, or an administrator IP and cannot be blocked.', 'checkoutguard'));
+    }
+    return $canonical;
+}
+
+/**
+ * Returns the stored CIDR range of a blocklist row, or '' when the row is
+ * an exact address (or missing). Used by the order screens to show
+ * "Blocked by range" instead of an Unblock button that cannot lift a range.
+ *
+ * @param int $block_id Row id from cg_ip_is_blocked().
+ * @return string
+ */
+function cg_get_ip_block_range($block_id)
+{
+    global $wpdb;
+    if (!$block_id) {
+        return '';
+    }
+    $value = (string) $wpdb->get_var($wpdb->prepare(
+        "SELECT ip_address FROM {$wpdb->prefix}cg_blocked_ips WHERE id = %d",
+        (int) $block_id
+    ));
+    return strpos($value, '/') !== false ? $value : '';
+}
+
+/**
+ * Returns the id of the active IP blocklist entry that matches $ip, either
+ * an exact address (checked first) or a CIDR range that contains it, or 0.
+ */
+function cg_ip_is_blocked($ip, $now = null)
+{
+    global $wpdb;
+    if (empty($ip)) {
+        return 0;
+    }
+    if ($now === null) {
+        $now = current_time('mysql');
+    }
+    $table = $wpdb->prefix . 'cg_blocked_ips';
+    $id = $wpdb->get_var($wpdb->prepare(
+        "SELECT id FROM {$table} WHERE ip_address = %s AND (expires_at IS NULL OR expires_at > %s) LIMIT 1",
+        $ip, $now
+    ));
+    if ($id) {
+        return (int) $id;
+    }
+    $bin = cg_ip_to_bin($ip);
+    if ($bin === false) {
+        return 0;
+    }
+    // A mapped ::ffff:a.b.c.d request also matches an exact IPv4 row.
+    if (strlen($bin) === 4 && strpos($ip, ':') !== false) {
+        $id = $wpdb->get_var($wpdb->prepare(
+            "SELECT id FROM {$table} WHERE ip_address = %s AND (expires_at IS NULL OR expires_at > %s) LIMIT 1",
+            inet_ntop($bin), $now
+        ));
+        if ($id) {
+            return (int) $id;
+        }
+    }
+    $ranges = $wpdb->get_results($wpdb->prepare(
+        "SELECT id, ip_address FROM {$table} WHERE ip_address LIKE %s AND (expires_at IS NULL OR expires_at > %s)",
+        '%/%', $now
+    ));
+    foreach ((array) $ranges as $row) {
+        if (cg_ip_in_cidr($ip, $row->ip_address)) {
+            return (int) $row->id;
+        }
+    }
+    return 0;
+}
+
+/**
  * Checks if an IP address belongs to Cloudflare's published CDN IP ranges.
  */
 function cg_is_cloudflare_ip($ip)
