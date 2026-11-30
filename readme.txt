@@ -308,6 +308,9 @@ After installation, go to **CheckoutGuard > Settings** and click **Sync Now**. I
 
 == Changelog ==
 
+= 1.4.4 =
+* Fixed: legacy IPv6 blocklist entries are now matched and normalized on upgrade.
+
 = 1.4.3 =
 * New: the IP blocklist accepts IPv4 and IPv6 ranges in CIDR format (for example 103.10.20.0/24 or 2001:db8::/64); every address inside an active range is blocked at checkout.
 * Changed: the same range-aware lookup is used by auto-block (no extra entry when the address is already inside a blocked range), the order meta box, the order popup and the single-order screen. The single-order screen now also ignores expired IP blocks, like checkout already did.
