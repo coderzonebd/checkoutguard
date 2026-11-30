@@ -139,13 +139,17 @@ function cg_maybe_auto_block($ip, $email, $phone)
             // Already blocked by an active exact row or an active range: no new row.
             // The exact lookup below also sees expired rows, because ip_address is
             // UNIQUE and a second exact row cannot be inserted until cleanup runs.
+            $block_ip = cg_ip_canonical($ip);
+            if ($block_ip === '') {
+                $block_ip = $ip;
+            }
             $exists = cg_ip_is_blocked($ip) || $wpdb->get_var($wpdb->prepare(
                 "SELECT id FROM {$wpdb->prefix}cg_blocked_ips WHERE ip_address = %s",
-                $ip
+                $block_ip
             ));
             if (!$exists) {
                 $inserted = $wpdb->insert($wpdb->prefix . 'cg_blocked_ips', [
-                    'ip_address'  => $ip,
+                    'ip_address'  => $block_ip,
                     'added_by'    => 0,
                     'auto_blocked' => 1,
                     'reason'      => "Auto-blocked: {$count} failed attempts",

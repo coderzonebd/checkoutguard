@@ -323,6 +323,13 @@ function cg_handle_delete_blocked_item_ajax()
     }
     // Otherwise, delete by value (from the order meta box "Unblock" button)
     elseif (!empty($value_to_delete)) {
+        // Single IP rows are stored canonical; delete by that spelling.
+        if ($block_type === 'ip' && strpos($value_to_delete, '/') === false) {
+            $canonical = cg_ip_canonical($value_to_delete);
+            if ($canonical !== '') {
+                $value_to_delete = $canonical;
+            }
+        }
         $deleted = $wpdb->delete($table_name, [$column_name => $value_to_delete], ['%s']);
         // No exact row, but the IP is inside a blocked range: the range is
         // not removed here and the usage count is left unchanged.

@@ -4,7 +4,7 @@ Tags: woocommerce, abandoned cart, checkout, invoice, fraud blocker
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.4.3
+Stable tag: 1.4.4
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -307,6 +307,9 @@ After installation, go to **CheckoutGuard > Settings** and click **Sync Now**. I
 9. WordPress Dashboard widget (screenshot-9.png)
 
 == Changelog ==
+
+= 1.4.4 =
+* Fixed: legacy IPv6 blocklist entries are now matched and normalized on upgrade.
 
 = 1.4.3 =
 * New: the IP blocklist accepts IPv4 and IPv6 ranges in CIDR format (for example 103.10.20.0/24 or 2001:db8::/64); every address inside an active range is blocked at checkout.
