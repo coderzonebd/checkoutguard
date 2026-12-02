@@ -187,9 +187,11 @@ CheckoutGuard is licensed under the GPLv2 or later. It bundles the following thi
 * Appsero client - MIT - [https://github.com/Appsero/client](https://github.com/Appsero/client)
 * Chart.js 3.9.1 - MIT - [https://www.chartjs.org](https://www.chartjs.org)
 * JsBarcode 3.11.5 - MIT - [https://github.com/lindell/JsBarcode](https://github.com/lindell/JsBarcode)
-* QRious 4.0.2 - GPL-3.0 - [https://github.com/neocotic/qrious](https://github.com/neocotic/qrious)
+* QRious 4.0.2 - GPL-3.0 - [https://github.com/neocotic/qrious/tree/v4.0.2](https://github.com/neocotic/qrious/tree/v4.0.2)
 
-The license texts are included with each library inside the plugin folder where the upstream project provides one.
+License texts: the PHP libraries under `includes/vendor/` ship their upstream license file. Chart.js, JsBarcode and QRious carry their license notice in the file header. The Appsero client and the DejaVu fonts do not ship a separate license file; see the links above. The full GPLv3 text, which QRious (GPL-3.0) and php-svg-lib (LGPL-3.0, which builds on the GPLv3) require, is included in `licenses/GPL-3.0.txt`.
+
+While QRious is bundled, the plugin as a whole is distributed under GPLv3 terms in practice; CheckoutGuard's own code is GPLv2 or later.
 
 == Privacy Policy ==
 
