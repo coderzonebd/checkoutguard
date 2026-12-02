@@ -330,12 +330,13 @@ function cg_fraud_reason_codes()
 }
 
 /**
- * True only for one of the six reason codes, matched exactly (no case folding,
- * no mapping). Anything else is refused before any request is made.
+ * True only for one of the six reason codes, matched strictly (no type
+ * juggling, no case folding, no trimming, no mapping). Anything else is
+ * refused before any request is made.
  */
 function cg_fraud_valid_reason($reason)
 {
-    return is_string($reason) && $reason !== '' && array_key_exists($reason, cg_fraud_reason_codes());
+    return in_array($reason, array_keys(cg_fraud_reason_codes()), true);
 }
 
 /**
@@ -392,8 +393,9 @@ function cg_fraud_report_ajax()
     if ((int) $order->get_meta('_cg_fraud_reported_at', true) > 0) {
         wp_send_json_error(['message' => __('This order was already reported by this store.', 'checkoutguard')]);
     }
-    $reason = isset($_POST['reason']) && is_string($_POST['reason']) ? wp_unslash($_POST['reason']) : '';
-    if (!cg_fraud_valid_reason($reason)) {
+    // Raw value, unslashed only: no sanitize_key() or lowercasing before the strict match.
+    $reason = isset($_POST['reason']) ? wp_unslash($_POST['reason']) : null;
+    if (!is_string($reason) || !cg_fraud_valid_reason($reason)) {
         wp_send_json_error(['message' => __('Choose a reason from the list.', 'checkoutguard')], 400);
     }
     $done = cg_fraud_report_order($order, $reason);

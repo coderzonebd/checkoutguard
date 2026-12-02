@@ -390,7 +390,7 @@ foreach (['fake_order', 'cod_refused', 'unreachable', 'returned', 'abusive', 'ot
     $c = qa_calls('/sites/fraud-report');
     ok('R2b.' . (++$i), "reason '$in' is sent as is", $r === true && count($c) === 1 && $c[0]['body']['reason'] === $in, wp_json_encode($c));
 }
-foreach (['refused_delivery', '01712345678 refused, Rahim', 'ভুয়া অর্ডার ০১৭১২', 'FAKE_ORDER', 'Other', ' other', '', null, ['other']] as $in) {
+foreach (['refused_delivery', '01712345678 refused, Rahim', 'ভুয়া অর্ডার ০১৭১২', 'FAKE_ORDER', 'Other', ' other', 'other ', '', null, ['other'], true, 0] as $in) {
     $GLOBALS['QA_LOG'] = [];
     $o = qa_order('processing');
     $r = cg_fraud_report_order($o, $in);
@@ -437,7 +437,7 @@ ok('R5b', 'admin reports via AJAX: success', is_array($j) && !empty($j['success'
 // error and makes no HTTP call; the order is not marked as reported.
 add_filter('status_header', function ($h, $code) { $GLOBALS['QA_HTTP_STATUS'] = (int) $code; return $h; }, 10, 2);
 $k = 0;
-foreach (['01712345678 name', 'refused_delivery', 'FAKE_ORDER', '', null] as $in) {
+foreach (['01712345678 name', 'refused_delivery', 'FAKE_ORDER', 'Fake_Order', ' other', 'other ', '', ['other'], ['fake_order' => 'x'], null] as $in) {
     $GLOBALS['QA_LOG'] = [];
     $GLOBALS['QA_HTTP_STATUS'] = 0;
     $o = qa_order('processing');
@@ -446,7 +446,7 @@ foreach (['01712345678 name', 'refused_delivery', 'FAKE_ORDER', '', null] as $in
         $post['reason'] = $in;
     }
     $j = qa_ajax('cg_fraud_report_ajax', $post);
-    $label = $in === null ? 'no reason key' : "reason '$in'";
+    $label = $in === null ? 'no reason key' : 'reason ' . wp_json_encode($in);
     ok('R5c.' . (++$k), "AJAX $label: 400 error, no HTTP, reported_at not set", is_array($j) && empty($j['success']) && !empty($j['data']['message']) && $GLOBALS['QA_HTTP_STATUS'] === 400 && count($GLOBALS['QA_LOG']) === 0 && (string) qa_meta($o, '_cg_fraud_reported_at') === '', 'status=' . $GLOBALS['QA_HTTP_STATUS'] . ' ' . wp_json_encode($j) . ' ' . wp_json_encode($GLOBALS['QA_LOG']));
 }
 // R5f: each of the six codes posted to AJAX is sent as it is.
