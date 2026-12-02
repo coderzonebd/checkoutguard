@@ -375,9 +375,21 @@ $GLOBALS['QA_HQ'] = 'ok';
 $phr = qa_phone();
 $ord = qa_order('processing', $phr);
 set_transient(cg_fraud_cache_key(cg_normalize_phone_number($phr)), 'n', 600);
-$r = cg_fraud_report_order($ord, "  fake order <b>x</b>\n");
+$r = cg_fraud_report_order($ord, 'fake_order');
 $c = qa_calls('/sites/fraud-report');
-ok('R2', 'free site may report: body phone/reason/order_ref, cache cleared, reported_at stored', $r === true && count($c) === 1 && $c[0]['body']['phone'] === cg_normalize_phone_number($phr) && $c[0]['body']['reason'] === 'fake order x' && $c[0]['body']['order_ref'] === (string) $ord->get_order_number() && get_transient(cg_fraud_cache_key(cg_normalize_phone_number($phr))) === false && (int) qa_meta($ord, '_cg_fraud_reported_at') > 0, wp_json_encode($c));
+ok('R2', 'free site may report: body phone/reason/order_ref, cache cleared, reported_at stored', $r === true && count($c) === 1 && $c[0]['body']['phone'] === cg_normalize_phone_number($phr) && $c[0]['body']['reason'] === 'fake_order' && $c[0]['body']['order_ref'] === (string) $ord->get_order_number() && get_transient(cg_fraud_cache_key(cg_normalize_phone_number($phr))) === false && (int) qa_meta($ord, '_cg_fraud_reported_at') > 0, wp_json_encode($c));
+
+// R2b: only whitelisted reason codes leave the site; free text (with a phone
+// number, a name, Bangla text) is replaced by "other" and its digits never sent.
+$GLOBALS['QA_LOG'] = [];
+$i = 0;
+foreach (['refused_delivery' => 'refused_delivery', 'other' => 'other', '01712345678 refused, Rahim' => 'other', 'ভুয়া অর্ডার ০১৭১২' => 'other', 'FAKE_ORDER' => 'other', '' => 'other'] as $in => $want) {
+    $GLOBALS['QA_LOG'] = [];
+    $o = qa_order('processing');
+    $r = cg_fraud_report_order($o, $in);
+    $c = qa_calls('/sites/fraud-report');
+    ok('R2b.' . (++$i), "reason '" . $in . "' -> $want", $r === true && count($c) === 1 && $c[0]['body']['reason'] === $want && !preg_match('/[0-9০-৯]/u', $c[0]['body']['reason']), wp_json_encode($c));
+}
 
 foreach ([429 => 'cg_fraud_limit', 403 => 'cg_fraud_not_eligible', 503 => 'cg_fraud_failed', 'timeout' => 'cg_fraud_failed'] as $mode => $want) {
     $GLOBALS['QA_HQ'] = $mode;
@@ -413,6 +425,23 @@ $admins = get_users(['role' => 'administrator', 'number' => 1, 'fields' => 'ID']
 wp_set_current_user((int) ($admins[0] ?? 1));
 $j = qa_ajax('cg_fraud_report_ajax', ['order_id' => qa_order('processing')->get_id(), 'nonce' => wp_create_nonce('cg_fraud_report')]);
 ok('R5b', 'admin reports via AJAX: success', is_array($j) && !empty($j['success']) && count(qa_calls('/sites/fraud-report')) === 1, wp_json_encode($j));
+// R5c: free text with digits posted to AJAX is sent as "other".
+$GLOBALS['QA_LOG'] = [];
+$o = qa_order('processing');
+$j = qa_ajax('cg_fraud_report_ajax', ['order_id' => $o->get_id(), 'nonce' => wp_create_nonce('cg_fraud_report'), 'reason' => '01712345678 name']);
+$c = qa_calls('/sites/fraud-report');
+ok('R5c', 'AJAX free-text reason with digits -> other', !empty($j['success']) && count($c) === 1 && $c[0]['body']['reason'] === 'other', wp_json_encode($c));
+// R5d: AJAX refuses an order this store already reported (no HTTP).
+$GLOBALS['QA_LOG'] = [];
+$j = qa_ajax('cg_fraud_report_ajax', ['order_id' => $o->get_id(), 'nonce' => wp_create_nonce('cg_fraud_report'), 'reason' => 'fake_order']);
+ok('R5d', 'AJAX second report of the same order: error, no HTTP', is_array($j) && empty($j['success']) && count($GLOBALS['QA_LOG']) === 0, wp_json_encode($j));
+// R5e: the meta box offers a select with exactly the three codes, no text input.
+$o2 = qa_order('processing');
+ob_start();
+cg_fraud_render_meta_box($o2);
+$html = (string) ob_get_clean();
+preg_match_all('/<option value="([^"]+)"/', $html, $mm);
+ok('R5e', 'meta box: select with fake_order/refused_delivery/other, no text input', strpos($html, '<select id="cg-fraud-report-reason"') !== false && $mm[1] === ['fake_order', 'refused_delivery', 'other'] && strpos($html, 'type="text"') === false, wp_json_encode($mm[1]));
 
 // S: settings save.
 qa_set(false, false, false);
@@ -436,6 +465,8 @@ ok('T1', 'opt-in text is the approved sentence', cg_fraud_optin_text_en() === 'W
 ok('T2', 'no "only the hash is sent" wording anywhere', !preg_match('/only (a |the )?hash(es)? (is|are) sent|raw number never|never (reaches|leaves)/i', $src), '');
 ok('T3', 'Bangla opt-in text present', strpos(cg_fraud_optin_text_bn(), 'HTTPS') !== false && strpos(cg_fraud_optin_text_bn(), '৯০ দিন') !== false, '');
 ok('T4', 'readme and privacy describe the feature with the Beta label', strpos(file_get_contents(CG_PLUGIN_DIR . 'readme.txt'), 'Shared Fraud Reports (Beta)') !== false && strpos(file_get_contents(CG_INC_DIR . 'privacy.php'), 'Shared Fraud Reports (Beta)') !== false, '');
+
+ok('T5', 'readme and privacy: fixed reason list, order number, no typed reason', strpos(file_get_contents(CG_PLUGIN_DIR . 'readme.txt'), 'reason you type') === false && strpos(file_get_contents(CG_PLUGIN_DIR . 'readme.txt'), 'fixed list') !== false && strpos(file_get_contents(CG_INC_DIR . 'privacy.php'), 'order number') !== false && strpos(file_get_contents(CG_INC_DIR . 'privacy.php'), 'fixed list') !== false, '');
 
 // Cleanup.
 wp_set_current_user(0);

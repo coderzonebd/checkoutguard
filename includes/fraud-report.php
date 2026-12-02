@@ -312,11 +312,35 @@ add_action('woocommerce_store_api_checkout_order_processed', 'cg_fraud_lookup_or
  * --------------------------------------------------------------------- */
 
 /**
+ * The only reason codes a report may carry. Free text is never sent, so a
+ * merchant cannot put a phone number or a name into the shared service.
+ *
+ * @return array<string,string> code => label
+ */
+function cg_fraud_reason_codes()
+{
+    return [
+        'fake_order' => __('Fake order', 'checkoutguard'),
+        'refused_delivery' => __('Refused on delivery', 'checkoutguard'),
+        'other' => __('Other', 'checkoutguard'),
+    ];
+}
+
+/**
+ * Maps any input to a known reason code; anything else becomes "other".
+ */
+function cg_fraud_reason_code($reason)
+{
+    $reason = is_string($reason) ? $reason : '';
+    return array_key_exists($reason, cg_fraud_reason_codes()) ? $reason : 'other';
+}
+
+/**
  * Sends a report for the order's phone. Free and paid sites may report.
  *
  * @return true|WP_Error
  */
-function cg_fraud_report_order($order, $reason = '')
+function cg_fraud_report_order($order, $reason = 'other')
 {
     if (!cg_fraud_share_enabled()) {
         return new WP_Error('cg_fraud_optin', __('Turn on fraud report sharing in Fraud Blocker > Settings first.', 'checkoutguard'));
@@ -327,7 +351,7 @@ function cg_fraud_report_order($order, $reason = '')
     }
     $result = cg_call_hq_api('/sites/fraud-report', [
         'phone' => $phone,
-        'reason' => mb_substr(sanitize_text_field($reason), 0, 200),
+        'reason' => cg_fraud_reason_code($reason),
         'order_ref' => (string) $order->get_order_number(),
     ], 'POST');
     if (is_wp_error($result) || empty($result['ok'])) {
@@ -359,7 +383,10 @@ function cg_fraud_report_ajax()
     if (!($order instanceof WC_Order)) {
         wp_send_json_error(['message' => __('Order not found.', 'checkoutguard')], 404);
     }
-    $reason = isset($_POST['reason']) ? wp_unslash((string) $_POST['reason']) : '';
+    if ((int) $order->get_meta('_cg_fraud_reported_at', true) > 0) {
+        wp_send_json_error(['message' => __('This order was already reported by this store.', 'checkoutguard')]);
+    }
+    $reason = isset($_POST['reason']) ? sanitize_key(wp_unslash((string) $_POST['reason'])) : '';
     $done = cg_fraud_report_order($order, $reason);
     if (is_wp_error($done)) {
         wp_send_json_error(['message' => $done->get_error_message()]);
@@ -402,8 +429,12 @@ function cg_fraud_render_meta_box($post_or_order)
     }
     ?>
     <div class="cg-fraud-report-box" data-order-id="<?php echo esc_attr($order->get_id()); ?>" data-nonce="<?php echo esc_attr(wp_create_nonce('cg_fraud_report')); ?>">
-        <p><label for="cg-fraud-report-reason"><?php esc_html_e('Reason (optional)', 'checkoutguard'); ?></label>
-            <input type="text" id="cg-fraud-report-reason" class="widefat" maxlength="200"></p>
+        <p><label for="cg-fraud-report-reason"><?php esc_html_e('Reason', 'checkoutguard'); ?></label>
+            <select id="cg-fraud-report-reason" class="widefat">
+                <?php foreach (cg_fraud_reason_codes() as $code => $label) : ?>
+                    <option value="<?php echo esc_attr($code); ?>"><?php echo esc_html($label); ?></option>
+                <?php endforeach; ?>
+            </select></p>
         <p><button type="button" class="button cg-fraud-report-btn"><?php esc_html_e('Report as fraud', 'checkoutguard'); ?></button></p>
         <p class="description"><?php esc_html_e('Only report an order you are sure is fraud (for example, a fake order or one refused on delivery on purpose). Reports expire after 90 days.', 'checkoutguard'); ?></p>
         <p class="cg-fraud-report-msg" role="status"></p>
