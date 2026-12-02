@@ -35,6 +35,8 @@ if (!empty($options['delete_on_uninstall'])) {
     // Delete all plugin options and transients.
     delete_option('cg_plugin_options');
     delete_option('cg_license_status');
+    delete_option('cg_fraud_share_optin');
+    delete_option('cg_fraud_autohold');
     delete_option('cg_plugin_version');
     delete_option('cg_recent_courier_checks');
     delete_option('cg_custom_order_statuses');
