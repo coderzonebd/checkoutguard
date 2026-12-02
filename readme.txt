@@ -172,6 +172,15 @@ Appsero provides optional diagnostic and usage insights. It may receive the site
 **Courier APIs (Pathao, RedX, Steadfast, Paperfly, Carrybee)**
 When the Courier Analytics feature is enabled, customer phone numbers are sent to third-party courier service APIs to retrieve delivery success statistics. This only occurs when explicitly triggered by an admin or during checkout (if the live ratio check is enabled).
 
+**Shared Fraud Reports (Beta) - CheckoutGuard Headquarters (li.czbd.app)**
+This feature is off by default. It is used only after an administrator turns on **Share fraud reports** in Fraud Blocker > Settings. When enabled, the customer's phone number is sent over an encrypted (HTTPS) connection to the CheckoutGuard service when you report an order or when a new order is checked. The service immediately converts it to a keyed hash and does not store the raw number. Reports expire after 90 days. With a report, the optional reason you type and the order number are sent too. The service answers a check only with "reported by multiple stores" or not; it never returns who reported, how many reports there are, or any other store's data.
+
+* Service URL: [https://li.czbd.app](https://li.czbd.app)
+* Privacy Policy: [https://coderzonebd.com/privacy-policy](https://coderzonebd.com/privacy-policy)
+* Terms of Service: [https://coderzonebd.com/terms](https://coderzonebd.com/terms)
+
+Known limits of this beta: a warning means other stores reported the phone, not that the customer is proven to be a fraud. Reports can be wrong, and a small group of stores acting together could flag a number. Treat the warning as a reason to review the order, not as a final decision. Orders are never blocked at checkout by this feature; the optional hold (Pro) only puts the order on hold for you to review. If a customer says a number was reported wrongly, contact us at [https://coderzonebd.com/contact](https://coderzonebd.com/contact) and we review and remove reports by hand.
+
 = Third-Party Libraries =
 
 CheckoutGuard is licensed under the GPLv2 or later. It bundles the following third-party libraries, each under its own license:
@@ -210,6 +219,7 @@ This data is used exclusively within your WordPress admin area for checkout reco
 * Limited site, administrator, environment, license, and plugin-usage telemetry is sent to the CheckoutGuard Headquarters API (li.czbd.app)
 * Optional diagnostic and usage data is sent to Appsero after administrator opt-in
 * Courier delivery ratio checks when the Courier Analytics feature is enabled (phone numbers are sent to courier APIs)
+* Shared Fraud Reports (Beta), only after an administrator turns it on: the customer's phone number is sent over HTTPS to the CheckoutGuard service when an order is reported or a new order is checked; the service converts it to a keyed hash at once, does not store the raw number, and deletes reports after 90 days
 
 **GDPR Compliance:**
 CheckoutGuard supports the WordPress personal data export and erasure tools (Tools > Export Personal Data / Erase Personal Data). When a valid request is made, all incomplete checkout records and blocklist entries associated with the requested email address will be included in exports or deleted upon erasure.
