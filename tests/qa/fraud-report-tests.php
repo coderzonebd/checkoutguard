@@ -383,7 +383,7 @@ ok('R2', 'free site may report: body phone/reason/order_ref, cache cleared, repo
 // number, a name, Bangla text) is replaced by "other" and its digits never sent.
 $GLOBALS['QA_LOG'] = [];
 $i = 0;
-foreach (['refused_delivery' => 'refused_delivery', 'other' => 'other', '01712345678 refused, Rahim' => 'other', 'ভুয়া অর্ডার ০১৭১২' => 'other', 'FAKE_ORDER' => 'other', '' => 'other'] as $in => $want) {
+foreach (['cod_refused' => 'cod_refused', 'unreachable' => 'unreachable', 'returned' => 'returned', 'abusive' => 'abusive', 'other' => 'other', 'refused_delivery' => 'other', '01712345678 refused, Rahim' => 'other', 'ভুয়া অর্ডার ০১৭১২' => 'other', 'FAKE_ORDER' => 'other', '' => 'other'] as $in => $want) {
     $GLOBALS['QA_LOG'] = [];
     $o = qa_order('processing');
     $r = cg_fraud_report_order($o, $in);
@@ -441,7 +441,7 @@ ob_start();
 cg_fraud_render_meta_box($o2);
 $html = (string) ob_get_clean();
 preg_match_all('/<option value="([^"]+)"/', $html, $mm);
-ok('R5e', 'meta box: select with fake_order/refused_delivery/other, no text input', strpos($html, '<select id="cg-fraud-report-reason"') !== false && $mm[1] === ['fake_order', 'refused_delivery', 'other'] && strpos($html, 'type="text"') === false, wp_json_encode($mm[1]));
+ok('R5e', 'meta box: select with the six codes, no text input or textarea', strpos($html, '<select id="cg-fraud-report-reason"') !== false && $mm[1] === ['fake_order', 'cod_refused', 'unreachable', 'returned', 'abusive', 'other'] && strpos($html, '<textarea') === false && strpos($html, 'type="text"') === false, wp_json_encode($mm[1]));
 
 // S: settings save.
 qa_set(false, false, false);
@@ -466,7 +466,7 @@ ok('T2', 'no "only the hash is sent" wording anywhere', !preg_match('/only (a |t
 ok('T3', 'Bangla opt-in text present', strpos(cg_fraud_optin_text_bn(), 'HTTPS') !== false && strpos(cg_fraud_optin_text_bn(), '৯০ দিন') !== false, '');
 ok('T4', 'readme and privacy describe the feature with the Beta label', strpos(file_get_contents(CG_PLUGIN_DIR . 'readme.txt'), 'Shared Fraud Reports (Beta)') !== false && strpos(file_get_contents(CG_INC_DIR . 'privacy.php'), 'Shared Fraud Reports (Beta)') !== false, '');
 
-ok('T5', 'readme and privacy: fixed reason list, order number, no typed reason', strpos(file_get_contents(CG_PLUGIN_DIR . 'readme.txt'), 'reason you type') === false && strpos(file_get_contents(CG_PLUGIN_DIR . 'readme.txt'), 'fixed list') !== false && strpos(file_get_contents(CG_INC_DIR . 'privacy.php'), 'order number') !== false && strpos(file_get_contents(CG_INC_DIR . 'privacy.php'), 'fixed list') !== false, '');
+ok('T5', 'readme and privacy: fixed reason list, order number, no typed reason', strpos(file_get_contents(CG_PLUGIN_DIR . 'readme.txt'), 'reason you type') === false && strpos(file_get_contents(CG_PLUGIN_DIR . 'readme.txt'), 'The reason is a fixed code, no free text is sent') !== false && strpos(file_get_contents(CG_INC_DIR . 'privacy.php'), 'order number') !== false && strpos(file_get_contents(CG_INC_DIR . 'privacy.php'), 'the reason is a fixed code, no free text is sent') !== false, '');
 
 // Cleanup.
 wp_set_current_user(0);

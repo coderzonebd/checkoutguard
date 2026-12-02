@@ -321,13 +321,17 @@ function cg_fraud_reason_codes()
 {
     return [
         'fake_order' => __('Fake order', 'checkoutguard'),
-        'refused_delivery' => __('Refused on delivery', 'checkoutguard'),
+        'cod_refused' => __('COD refused on delivery', 'checkoutguard'),
+        'unreachable' => __('Customer unreachable', 'checkoutguard'),
+        'returned' => __('Parcel returned', 'checkoutguard'),
+        'abusive' => __('Abusive customer', 'checkoutguard'),
         'other' => __('Other', 'checkoutguard'),
     ];
 }
 
 /**
- * Maps any input to a known reason code; anything else becomes "other".
+ * Maps any input to a known reason code; anything else becomes "other", so
+ * the server (which answers 400 for unknown codes) only ever gets a code.
  */
 function cg_fraud_reason_code($reason)
 {
