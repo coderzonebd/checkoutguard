@@ -14,7 +14,7 @@ if (!defined('ABSPATH')) {
  *  - Courier shipping labels in 2x3in, 3x3in, and A4 sizes (Pro) — with
  *    barcode, QR code, COD box, and courier-brand badge, for handoff to
  *    the courier / warehouse packing station.
- * Uses client-side JsBarcode + QRious (bundled locally) and window.print()
+ * Uses client-side JsBarcode + qrcode-generator (bundled locally) and window.print()
  * with @media print rules, rather than server-side PDF rendering — this
  * gives live zoom/preview and crisp thermal-printer output that a
  * rasterized PDF can't match.
@@ -86,7 +86,7 @@ if (cg_invoices_enabled()) {
 function cg_enqueue_print_order_assets()
 {
     wp_enqueue_script('cg-jsbarcode', CG_PLUGIN_URL . 'assets/js/vendor/jsbarcode.min.js', [], CG_VERSION, true);
-    wp_enqueue_script('cg-qrious', CG_PLUGIN_URL . 'assets/js/vendor/qrious.min.js', [], CG_VERSION, true);
+    wp_enqueue_script('cg-qrcode-generator', CG_PLUGIN_URL . 'assets/js/vendor/qrcode-generator.js', [], CG_VERSION, true);
 }
 
 /**
@@ -696,8 +696,29 @@ function cg_render_print_order_script()
                 var canvas = document.getElementById(canvasId);
                 if (!canvas) return;
                 try {
+                    // Pre-encode to UTF-8 bytes; the library's default
+                    // stringToBytes keeps the low byte of each char.
                     var encoded = unescape(encodeURIComponent(text));
-                    var qr = new QRious({ element: canvas, value: encoded, size: size * 2, level: 'L' });
+                    var qr = qrcode(0, 'L');
+                    qr.addData(encoded, 'Byte');
+                    qr.make();
+                    var px = size * 2;
+                    var count = qr.getModuleCount();
+                    var cell = Math.max(1, Math.floor(px / count));
+                    var offset = Math.floor((px - cell * count) / 2);
+                    canvas.width = px;
+                    canvas.height = px;
+                    var ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, px, px);
+                    ctx.fillStyle = '#000000';
+                    for (var r = 0; r < count; r += 1) {
+                        for (var c = 0; c < count; c += 1) {
+                            if (qr.isDark(r, c)) {
+                                ctx.fillRect(offset + c * cell, offset + r * cell, cell, cell);
+                            }
+                        }
+                    }
                     var img = document.createElement('img');
                     img.src = canvas.toDataURL('image/png');
                     img.style.width = size + 'px';
