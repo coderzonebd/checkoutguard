@@ -379,27 +379,33 @@ $r = cg_fraud_report_order($ord, 'fake_order');
 $c = qa_calls('/sites/fraud-report');
 ok('R2', 'free site may report: body phone/reason/order_ref, cache cleared, reported_at stored', $r === true && count($c) === 1 && $c[0]['body']['phone'] === cg_normalize_phone_number($phr) && $c[0]['body']['reason'] === 'fake_order' && $c[0]['body']['order_ref'] === (string) $ord->get_order_number() && get_transient(cg_fraud_cache_key(cg_normalize_phone_number($phr))) === false && (int) qa_meta($ord, '_cg_fraud_reported_at') > 0, wp_json_encode($c));
 
-// R2b: only whitelisted reason codes leave the site; free text (with a phone
-// number, a name, Bangla text) is replaced by "other" and its digits never sent.
-$GLOBALS['QA_LOG'] = [];
+// R2b: the six codes are sent as they are; anything else (free text with a
+// phone number, Bangla text, wrong case, an old code, empty, not a string) is
+// refused before any HTTP call and the order is not marked as reported.
 $i = 0;
-foreach (['cod_refused' => 'cod_refused', 'unreachable' => 'unreachable', 'returned' => 'returned', 'abusive' => 'abusive', 'other' => 'other', 'refused_delivery' => 'other', '01712345678 refused, Rahim' => 'other', 'ভুয়া অর্ডার ০১৭১২' => 'other', 'FAKE_ORDER' => 'other', '' => 'other'] as $in => $want) {
+foreach (['fake_order', 'cod_refused', 'unreachable', 'returned', 'abusive', 'other'] as $in) {
     $GLOBALS['QA_LOG'] = [];
     $o = qa_order('processing');
     $r = cg_fraud_report_order($o, $in);
     $c = qa_calls('/sites/fraud-report');
-    ok('R2b.' . (++$i), "reason '" . $in . "' -> $want", $r === true && count($c) === 1 && $c[0]['body']['reason'] === $want && !preg_match('/[0-9০-৯]/u', $c[0]['body']['reason']), wp_json_encode($c));
+    ok('R2b.' . (++$i), "reason '$in' is sent as is", $r === true && count($c) === 1 && $c[0]['body']['reason'] === $in, wp_json_encode($c));
+}
+foreach (['refused_delivery', '01712345678 refused, Rahim', 'ভুয়া অর্ডার ০১৭১২', 'FAKE_ORDER', 'Other', ' other', '', null, ['other']] as $in) {
+    $GLOBALS['QA_LOG'] = [];
+    $o = qa_order('processing');
+    $r = cg_fraud_report_order($o, $in);
+    ok('R2b.' . (++$i), 'reason ' . wp_json_encode($in, JSON_UNESCAPED_UNICODE) . ' refused, no HTTP', is_wp_error($r) && $r->get_error_code() === 'cg_fraud_bad_reason' && count($GLOBALS['QA_LOG']) === 0 && (string) qa_meta($o, '_cg_fraud_reported_at') === '', is_wp_error($r) ? $r->get_error_code() : wp_json_encode($GLOBALS['QA_LOG']));
 }
 
 // A refused report (400 invalid reason included) must not mark the order as reported.
 foreach ([400 => 'cg_fraud_failed', 429 => 'cg_fraud_limit', 403 => 'cg_fraud_not_eligible', 503 => 'cg_fraud_failed', 'timeout' => 'cg_fraud_failed'] as $mode => $want) {
     $GLOBALS['QA_HQ'] = $mode;
     $o3 = qa_order('processing');
-    $r = cg_fraud_report_order($o3, '');
+    $r = cg_fraud_report_order($o3, 'other');
     ok('R3.' . $mode, "report HQ $mode -> $want, reported_at not set", is_wp_error($r) && $r->get_error_code() === $want && (string) qa_meta($o3, '_cg_fraud_reported_at') === '', is_wp_error($r) ? $r->get_error_code() : qa_s($r));
 }
 $ord = qa_order('processing', '');
-$r = cg_fraud_report_order($ord, '');
+$r = cg_fraud_report_order($ord, 'other');
 ok('R4', 'order without phone: error, no HTTP', is_wp_error($r) && $r->get_error_code() === 'cg_fraud_no_phone', is_wp_error($r) ? $r->get_error_code() : '');
 
 // R5: the AJAX handler: nonce and capability.
@@ -425,14 +431,33 @@ $j = qa_ajax('cg_fraud_report_ajax', ['order_id' => qa_order('processing')->get_
 ok('R5', 'subscriber cannot report (403), no HTTP', is_array($j) && empty($j['success']) && count($GLOBALS['QA_LOG']) === 0, wp_json_encode($j));
 $admins = get_users(['role' => 'administrator', 'number' => 1, 'fields' => 'ID']);
 wp_set_current_user((int) ($admins[0] ?? 1));
-$j = qa_ajax('cg_fraud_report_ajax', ['order_id' => qa_order('processing')->get_id(), 'nonce' => wp_create_nonce('cg_fraud_report')]);
+$j = qa_ajax('cg_fraud_report_ajax', ['order_id' => qa_order('processing')->get_id(), 'nonce' => wp_create_nonce('cg_fraud_report'), 'reason' => 'fake_order']);
 ok('R5b', 'admin reports via AJAX: success', is_array($j) && !empty($j['success']) && count(qa_calls('/sites/fraud-report')) === 1, wp_json_encode($j));
-// R5c: free text with digits posted to AJAX is sent as "other".
-$GLOBALS['QA_LOG'] = [];
-$o = qa_order('processing');
-$j = qa_ajax('cg_fraud_report_ajax', ['order_id' => $o->get_id(), 'nonce' => wp_create_nonce('cg_fraud_report'), 'reason' => '01712345678 name']);
-$c = qa_calls('/sites/fraud-report');
-ok('R5c', 'AJAX free-text reason with digits -> other', !empty($j['success']) && count($c) === 1 && $c[0]['body']['reason'] === 'other', wp_json_encode($c));
+// R5c: AJAX with an unknown, empty or missing reason answers 400 with an
+// error and makes no HTTP call; the order is not marked as reported.
+add_filter('status_header', function ($h, $code) { $GLOBALS['QA_HTTP_STATUS'] = (int) $code; return $h; }, 10, 2);
+$k = 0;
+foreach (['01712345678 name', 'refused_delivery', 'FAKE_ORDER', '', null] as $in) {
+    $GLOBALS['QA_LOG'] = [];
+    $GLOBALS['QA_HTTP_STATUS'] = 0;
+    $o = qa_order('processing');
+    $post = ['order_id' => $o->get_id(), 'nonce' => wp_create_nonce('cg_fraud_report')];
+    if ($in !== null) {
+        $post['reason'] = $in;
+    }
+    $j = qa_ajax('cg_fraud_report_ajax', $post);
+    $label = $in === null ? 'no reason key' : "reason '$in'";
+    ok('R5c.' . (++$k), "AJAX $label: 400 error, no HTTP, reported_at not set", is_array($j) && empty($j['success']) && !empty($j['data']['message']) && $GLOBALS['QA_HTTP_STATUS'] === 400 && count($GLOBALS['QA_LOG']) === 0 && (string) qa_meta($o, '_cg_fraud_reported_at') === '', 'status=' . $GLOBALS['QA_HTTP_STATUS'] . ' ' . wp_json_encode($j) . ' ' . wp_json_encode($GLOBALS['QA_LOG']));
+}
+// R5f: each of the six codes posted to AJAX is sent as it is.
+$k = 0;
+foreach (['fake_order', 'cod_refused', 'unreachable', 'returned', 'abusive', 'other'] as $in) {
+    $GLOBALS['QA_LOG'] = [];
+    $o = qa_order('processing');
+    $j = qa_ajax('cg_fraud_report_ajax', ['order_id' => $o->get_id(), 'nonce' => wp_create_nonce('cg_fraud_report'), 'reason' => $in]);
+    $c = qa_calls('/sites/fraud-report');
+    ok('R5f.' . (++$k), "AJAX reason '$in': success, sent as is", is_array($j) && !empty($j['success']) && count($c) === 1 && $c[0]['body']['reason'] === $in && (int) qa_meta($o, '_cg_fraud_reported_at') > 0, wp_json_encode($c));
+}
 // R5d: AJAX refuses an order this store already reported (no HTTP).
 $GLOBALS['QA_LOG'] = [];
 $j = qa_ajax('cg_fraud_report_ajax', ['order_id' => $o->get_id(), 'nonce' => wp_create_nonce('cg_fraud_report'), 'reason' => 'fake_order']);

@@ -330,13 +330,12 @@ function cg_fraud_reason_codes()
 }
 
 /**
- * Maps any input to a known reason code; anything else becomes "other", so
- * the server (which answers 400 for unknown codes) only ever gets a code.
+ * True only for one of the six reason codes, matched exactly (no case folding,
+ * no mapping). Anything else is refused before any request is made.
  */
-function cg_fraud_reason_code($reason)
+function cg_fraud_valid_reason($reason)
 {
-    $reason = is_string($reason) ? $reason : '';
-    return array_key_exists($reason, cg_fraud_reason_codes()) ? $reason : 'other';
+    return is_string($reason) && $reason !== '' && array_key_exists($reason, cg_fraud_reason_codes());
 }
 
 /**
@@ -353,9 +352,12 @@ function cg_fraud_report_order($order, $reason = 'other')
     if ($phone === '') {
         return new WP_Error('cg_fraud_no_phone', __('This order has no phone number.', 'checkoutguard'));
     }
+    if (!cg_fraud_valid_reason($reason)) {
+        return new WP_Error('cg_fraud_bad_reason', __('Choose a reason from the list.', 'checkoutguard'));
+    }
     $result = cg_call_hq_api('/sites/fraud-report', [
         'phone' => $phone,
-        'reason' => cg_fraud_reason_code($reason),
+        'reason' => $reason,
         'order_ref' => (string) $order->get_order_number(),
     ], 'POST');
     if (is_wp_error($result) || empty($result['ok'])) {
@@ -390,7 +392,10 @@ function cg_fraud_report_ajax()
     if ((int) $order->get_meta('_cg_fraud_reported_at', true) > 0) {
         wp_send_json_error(['message' => __('This order was already reported by this store.', 'checkoutguard')]);
     }
-    $reason = isset($_POST['reason']) ? sanitize_key(wp_unslash((string) $_POST['reason'])) : '';
+    $reason = isset($_POST['reason']) && is_string($_POST['reason']) ? wp_unslash($_POST['reason']) : '';
+    if (!cg_fraud_valid_reason($reason)) {
+        wp_send_json_error(['message' => __('Choose a reason from the list.', 'checkoutguard')], 400);
+    }
     $done = cg_fraud_report_order($order, $reason);
     if (is_wp_error($done)) {
         wp_send_json_error(['message' => $done->get_error_message()]);
