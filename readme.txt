@@ -5,8 +5,8 @@ Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 8.0
 Stable tag: 1.5.0
-License: GPLv3 or later
-License URI: https://www.gnu.org/licenses/gpl-3.0.html
+License: GPLv2 or later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
 Track incomplete checkouts, recover lost sales, generate invoices & labels, block fraud, and analyze courier success rates.
 
@@ -171,6 +171,25 @@ Appsero provides optional diagnostic and usage insights. It may receive the site
 
 **Courier APIs (Pathao, RedX, Steadfast, Paperfly, Carrybee)**
 When the Courier Analytics feature is enabled, customer phone numbers are sent to third-party courier service APIs to retrieve delivery success statistics. This only occurs when explicitly triggered by an admin or during checkout (if the live ratio check is enabled).
+
+= Third-Party Libraries =
+
+CheckoutGuard is licensed under the GPLv2 or later. It bundles the following third-party libraries, each under its own license:
+
+* dompdf 3.1.6 (PDF invoices) - LGPL-2.1 - [https://github.com/dompdf/dompdf](https://github.com/dompdf/dompdf)
+* php-font-lib 1.0.2 (dompdf dependency) - LGPL-2.1-or-later - [https://github.com/dompdf/php-font-lib](https://github.com/dompdf/php-font-lib)
+* php-svg-lib 1.0.2 (dompdf dependency) - LGPL-3.0-or-later - [https://github.com/dompdf/php-svg-lib](https://github.com/dompdf/php-svg-lib)
+* html5-php 2.10.1 (dompdf dependency) - MIT - [https://github.com/Masterminds/html5-php](https://github.com/Masterminds/html5-php)
+* PHP-CSS-Parser 9.4.0 (dompdf dependency) - MIT - [https://github.com/MyIntervals/PHP-CSS-Parser](https://github.com/MyIntervals/PHP-CSS-Parser)
+* Safe 3.4.0 (dompdf dependency) - MIT - [https://github.com/thecodingmachine/safe](https://github.com/thecodingmachine/safe)
+* DejaVu fonts (bundled with dompdf) - Bitstream Vera / DejaVu font license - [https://dejavu-fonts.github.io/License.html](https://dejavu-fonts.github.io/License.html)
+* Composer autoloader - MIT - [https://getcomposer.org](https://getcomposer.org)
+* Appsero client - MIT - [https://github.com/Appsero/client](https://github.com/Appsero/client)
+* Chart.js 3.9.1 - MIT - [https://www.chartjs.org](https://www.chartjs.org)
+* JsBarcode 3.11.5 - MIT - [https://github.com/lindell/JsBarcode](https://github.com/lindell/JsBarcode)
+* QRious 4.0.2 - GPL-3.0 - [https://github.com/neocotic/qrious](https://github.com/neocotic/qrious)
+
+The license texts are included with each library inside the plugin folder where the upstream project provides one.
 
 == Privacy Policy ==
 

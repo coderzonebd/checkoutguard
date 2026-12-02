@@ -10,8 +10,8 @@ WC tested up to: 11.3.1
 Author: Coder Zone BD
 Author URI: https://coderzonebd.com/
 Text Domain: checkoutguard
-License: GPLv3 or later
-License URI: https://www.gnu.org/licenses/gpl-3.0.html
+License: GPLv2 or later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
 */
 
 // If this file is called directly, abort.
