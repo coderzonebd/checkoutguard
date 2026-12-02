@@ -391,10 +391,12 @@ foreach (['cod_refused' => 'cod_refused', 'unreachable' => 'unreachable', 'retur
     ok('R2b.' . (++$i), "reason '" . $in . "' -> $want", $r === true && count($c) === 1 && $c[0]['body']['reason'] === $want && !preg_match('/[0-9০-৯]/u', $c[0]['body']['reason']), wp_json_encode($c));
 }
 
-foreach ([429 => 'cg_fraud_limit', 403 => 'cg_fraud_not_eligible', 503 => 'cg_fraud_failed', 'timeout' => 'cg_fraud_failed'] as $mode => $want) {
+// A refused report (400 invalid reason included) must not mark the order as reported.
+foreach ([400 => 'cg_fraud_failed', 429 => 'cg_fraud_limit', 403 => 'cg_fraud_not_eligible', 503 => 'cg_fraud_failed', 'timeout' => 'cg_fraud_failed'] as $mode => $want) {
     $GLOBALS['QA_HQ'] = $mode;
-    $r = cg_fraud_report_order(qa_order('processing'), '');
-    ok('R3.' . $mode, "report HQ $mode -> $want", is_wp_error($r) && $r->get_error_code() === $want, is_wp_error($r) ? $r->get_error_code() : qa_s($r));
+    $o3 = qa_order('processing');
+    $r = cg_fraud_report_order($o3, '');
+    ok('R3.' . $mode, "report HQ $mode -> $want, reported_at not set", is_wp_error($r) && $r->get_error_code() === $want && (string) qa_meta($o3, '_cg_fraud_reported_at') === '', is_wp_error($r) ? $r->get_error_code() : qa_s($r));
 }
 $ord = qa_order('processing', '');
 $r = cg_fraud_report_order($ord, '');
