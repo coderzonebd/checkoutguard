@@ -7,7 +7,7 @@ if (!defined('ABSPATH'))
 // need a plugin version bump, and an older plugin (downgrade) never sees a
 // newer schema as something to migrate.
 if (!defined('CG_DB_SCHEMA_VERSION')) {
-    define('CG_DB_SCHEMA_VERSION', '1.5.0');
+    define('CG_DB_SCHEMA_VERSION', '1.5.1');
 }
 define('CG_MIGRATION_FAIL_OPTION', 'cg_migration_fail_count');
 define('CG_MIGRATION_NOTICE_AFTER', 3);
@@ -614,6 +614,7 @@ function cg_create_database_tables()
         recovered_order_id BIGINT(20) UNSIGNED DEFAULT NULL,
         follow_up_date DATE DEFAULT NULL,
         admin_notes TEXT DEFAULT NULL,
+        usage_counted TINYINT(1) DEFAULT 1,
         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         PRIMARY KEY (id),
@@ -824,6 +825,27 @@ function cg_ensure_contact_reveal_column()
 }
 
 /**
+ * Makes sure cg_incomplete_checkouts has usage_counted (schema 1.5.1):
+ * 1 when HQ accepted the row's increment, 0 when it did not. Rows that
+ * existed before get the default 1 (counted, the 1.5.0 behaviour). Checked
+ * again after ALTER, like the blocklist column.
+ */
+function cg_ensure_incomplete_usage_counted_column()
+{
+    global $wpdb;
+    $table = $wpdb->prefix . 'cg_incomplete_checkouts';
+    $col = $wpdb->get_results("SHOW COLUMNS FROM {$table} LIKE 'usage_counted'");
+    if (empty($col)) {
+        $wpdb->query("ALTER TABLE {$table} ADD COLUMN usage_counted TINYINT(1) DEFAULT 1");
+        $col = $wpdb->get_results("SHOW COLUMNS FROM {$table} LIKE 'usage_counted'");
+    }
+    if (function_exists('cg_checkouts_has_usage_counted')) {
+        cg_checkouts_has_usage_counted(true);
+    }
+    return !empty($col);
+}
+
+/**
  * 1.5.0 ratio hold: cg_blocked_orders.action ('block' | 'hold') and the
  * held order's id. Existing rows are blocks.
  */
@@ -855,7 +877,8 @@ function cg_ensure_150_schema()
     $usage_counted = cg_ensure_usage_counted_columns();
     $reveal = cg_ensure_contact_reveal_column();
     $hold = cg_ensure_blocked_orders_hold_columns();
-    return $usage_counted && $reveal && $hold;
+    $incomplete_counted = cg_ensure_incomplete_usage_counted_column();
+    return $usage_counted && $reveal && $hold && $incomplete_counted;
 }
 
 /**

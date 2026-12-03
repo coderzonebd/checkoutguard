@@ -111,10 +111,11 @@ function cg_delete_incomplete_checkout_on_order_completion($order_id)
         $created_via = $order->get_created_via();
         if (in_array($created_via, ['cg-manual-invoice', 'admin'], true)) {
             $keep_id = (int) array_shift($records);
-            $notes = (string) $wpdb->get_var($wpdb->prepare(
-                "SELECT admin_notes FROM {$table_name} WHERE id = %d",
+            $kept = $wpdb->get_row($wpdb->prepare(
+                "SELECT * FROM {$table_name} WHERE id = %d",
                 $keep_id
-            ));
+            ), ARRAY_A);
+            $notes = (string) ($kept['admin_notes'] ?? '');
             $now = current_time('mysql');
             $updated = $wpdb->update(
                 $table_name,
@@ -131,7 +132,7 @@ function cg_delete_incomplete_checkout_on_order_completion($order_id)
                 ['%s', '%d', '%s', '%s'],
                 ['%d']
             );
-            if ($updated) {
+            if ($updated && cg_incomplete_row_counted($kept)) {
                 cg_decrement_usage_count('checkouts');
             }
             if (empty($records)) {
@@ -141,15 +142,25 @@ function cg_delete_incomplete_checkout_on_order_completion($order_id)
         }
 
         $placeholders = implode(',', array_fill(0, $count, '%d'));
+        // Counted rows first: the decrements follow the rows this DELETE
+        // really removed (a parallel hook may have deleted some of them
+        // first). Rows whose increment HQ never accepted (usage_counted = 0)
+        // are removed without a decrement. Without the column (migration
+        // not done yet) every row counts, as in 1.5.0.
+        $has_counted = cg_checkouts_has_usage_counted();
         $deleted = $wpdb->query($wpdb->prepare(
-            "DELETE FROM {$table_name} WHERE id IN ($placeholders)",
+            "DELETE FROM {$table_name} WHERE id IN ($placeholders)" . ($has_counted ? ' AND COALESCE(usage_counted, 1) = 1' : ''),
             ...$records
         ));
+        if ($has_counted) {
+            $wpdb->query($wpdb->prepare(
+                "DELETE FROM {$table_name} WHERE id IN ($placeholders) AND usage_counted = 0",
+                ...$records
+            ));
+        }
 
         // HQ is told later from WP-Cron: this runs while the customer places
-        // the order, and each HQ call may wait up to 15 s. Only rows this
-        // request really removed are given back (a parallel hook may have
-        // deleted some of them first).
+        // the order, and each HQ call may wait up to 15 s.
         if ($deleted) {
             cg_queue_usage_decrement('checkouts', min($count, (int) $deleted), 'order-' . (int) $order->get_id());
         }

@@ -64,6 +64,7 @@ function cg_get_db_formats($data)
         'status' => '%s',
         'follow_up_date' => '%s', // Date string YYYY-MM-DD
         'admin_notes' => '%s',
+        'usage_counted' => '%d',
         'created_at' => '%s',   // DATETIME string
         'updated_at' => '%s'    // DATETIME string
     );
