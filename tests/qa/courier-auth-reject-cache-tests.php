@@ -21,9 +21,8 @@ if (!defined('ABSPATH')) {
 $GLOBALS['cg_hq_now_override'] = defined('CG_HQ_LEGACY_FALLBACK_UNTIL') ? (int) CG_HQ_LEGACY_FALLBACK_UNTIL : null;
 global $wpdb;
 $GLOBALS['QA_OPTS_ORIG'] = get_option('cg_plugin_options', []);
-// The 401 path writes cg_sitekey_state; put it back at the end.
-$GLOBALS['QA_SITEKEY_ORIG'] = get_option('cg_sitekey_state', null);
 require_once __DIR__ . '/inc-option-snapshot.php';
+// The 401 path writes cg_sitekey_state; put it back at the end.
 $GLOBALS['QA_SNAP'] = qa_opt_snapshot(['cg_sitekey_state']);
 // Also at shutdown, so a run that dies early still puts the options back.
 function qa_restore_opts() {

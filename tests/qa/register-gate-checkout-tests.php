@@ -35,6 +35,13 @@ foreach (['cg_plugin_options', 'cg_license_status', 'cg_register_next_allowed_at
 }
 $GLOBALS['QA_SNAP'] = qa_opt_snapshot(array_keys($GLOBALS['QA_ORIG']));
 $GLOBALS['QA_CACHE_ORIG'] = get_transient('cg_api_cache');
+// Put saved options back; also at shutdown, so a run that dies early still does it.
+function qa_restore_saved() {
+    if ($GLOBALS['QA_ORIG']['cg_plugin_options'] === null) { delete_option('cg_plugin_options'); } else { cg_update_options_from_hq($GLOBALS['QA_ORIG']['cg_plugin_options']); }
+    qa_opt_restore($GLOBALS['QA_SNAP'], ['cg_plugin_options']);
+    if ($GLOBALS['QA_CACHE_ORIG'] !== false) { set_transient('cg_api_cache', $GLOBALS['QA_CACHE_ORIG'], DAY_IN_SECONDS); }
+}
+register_shutdown_function('qa_restore_saved');
 $GLOBALS['QA_USER_ORIG'] = get_current_user_id();
 add_filter('cg_sitekey_now', function () { return $GLOBALS['QA_NOW']; });
 $GLOBALS['QA_LOG'] = []; $GLOBALS['QA_ROUTES'] = [];
@@ -623,9 +630,7 @@ ok('U3', 'Retry-After 3600 is clamped: gate = now + 600 s, +599 s -> 0, +600 s -
 
 // restore
 qa_reset();
-if ($GLOBALS['QA_ORIG']['cg_plugin_options'] === null) { delete_option('cg_plugin_options'); } else { cg_update_options_from_hq($GLOBALS['QA_ORIG']['cg_plugin_options']); }
-qa_opt_restore($GLOBALS['QA_SNAP'], ['cg_plugin_options']);
-if ($GLOBALS['QA_CACHE_ORIG'] !== false) { set_transient('cg_api_cache', $GLOBALS['QA_CACHE_ORIG'], DAY_IN_SECONDS); }
+qa_restore_saved();
 $qa_left = qa_opt_left($GLOBALS['QA_SNAP'], ['cg_plugin_options']);
 ok('END', 'saved options (except cg_plugin_options) are back to the values and autoload flags before the test', $qa_left === [], 'changed: ' . implode(',', $qa_left));
 wp_cache_delete('cg_plugin_options', 'options');
