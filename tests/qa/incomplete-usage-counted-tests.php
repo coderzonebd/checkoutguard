@@ -17,6 +17,13 @@
  * HTTP is answered by a pre_http_request filter in this process; nothing
  * leaves the machine. Rows, orders, products, options and cron events made
  * here are removed.
+ *
+ * The usage_counted column is not removed. Loading the plugin at schema
+ * 1.5.1 migrates the site (init), so after a run here the table keeps the
+ * column and cg_db_version is 1.5.1. Code without this change then passes
+ * C0 and C3 on that database. To repeat a red run on 1.5.0 code, start from
+ * a 1.5.0 database: drop usage_counted from cg_incomplete_checkouts and set
+ * cg_db_version back to 1.5.0 on the local test site.
  */
 if (!defined('ABSPATH')) {
     exit;
