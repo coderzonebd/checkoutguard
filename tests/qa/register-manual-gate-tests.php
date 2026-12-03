@@ -29,10 +29,12 @@ $GLOBALS['cg_hq_now_override'] = defined('CG_HQ_LEGACY_FALLBACK_UNTIL') ? (int) 
 require_once __DIR__ . '/inc-reconnect-lock.php';
 $GLOBALS['QA_MG'] = defined('CG_REGISTER_MANUAL_GATE_OPTION') ? CG_REGISTER_MANUAL_GATE_OPTION : 'cg_register_manual_next_allowed_at';
 $GLOBALS['QA_NOW'] = 1800000000;
+require_once __DIR__ . '/inc-option-snapshot.php';
 $GLOBALS['QA_ORIG'] = [];
 foreach (['cg_plugin_options', 'cg_license_status', 'cg_register_next_allowed_at', 'cg_sitekey_state', 'cg_status_next_allowed_at', $GLOBALS['QA_MG']] as $o) {
     $GLOBALS['QA_ORIG'][$o] = get_option($o, null);
 }
+$GLOBALS['QA_SNAP'] = qa_opt_snapshot(array_keys($GLOBALS['QA_ORIG']));
 $GLOBALS['QA_CACHE_ORIG'] = get_transient('cg_api_cache');
 $GLOBALS['QA_USER_ORIG'] = get_current_user_id();
 add_filter('cg_sitekey_now', function () { return $GLOBALS['QA_NOW']; });
@@ -259,15 +261,13 @@ ok('M17', 'Retry-After -5 / abc / 1.5: manual gate falls back to 60 s (+59 gated
 $out = ob_get_clean();
 // restore
 qa_mg_reset();
-foreach ($GLOBALS['QA_ORIG'] as $name => $val) {
-    if ($val === null) { delete_option($name); } elseif ($name === 'cg_plugin_options') { cg_update_options_from_hq($val); } else { update_option($name, $val); }
-}
+if ($GLOBALS['QA_ORIG']['cg_plugin_options'] === null) { delete_option('cg_plugin_options'); } else { cg_update_options_from_hq($GLOBALS['QA_ORIG']['cg_plugin_options']); }
+qa_opt_restore($GLOBALS['QA_SNAP'], ['cg_plugin_options']);
 if ($GLOBALS['QA_CACHE_ORIG'] !== false) { set_transient('cg_api_cache', $GLOBALS['QA_CACHE_ORIG'], DAY_IN_SECONDS); }
-$qa_left = [];
-foreach ($GLOBALS['QA_ORIG'] as $name => $val) {
-    if ($name !== 'cg_plugin_options' && get_option($name, null) !== $val) { $qa_left[] = $name; }
-}
-ok('END', 'saved options (except cg_plugin_options) are back to the values before the test', $qa_left === [], 'changed: ' . implode(',', $qa_left));
+$qa_left = qa_opt_left($GLOBALS['QA_SNAP'], ['cg_plugin_options']);
+ok('END', 'saved options (except cg_plugin_options) are back to the values and autoload flags before the test', $qa_left === [], 'changed: ' . implode(',', $qa_left));
+wp_cache_delete('cg_plugin_options', 'options');
+ok('END-po', 'cg_plugin_options is back to the value before the test', get_option('cg_plugin_options', null) === $GLOBALS['QA_ORIG']['cg_plugin_options'], '');
 wp_set_current_user($GLOBALS['QA_USER_ORIG']);
 restore_error_handler();
 $R = $GLOBALS['R'];
