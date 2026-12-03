@@ -591,6 +591,7 @@ function cg_render_fraud_blocker_page()
                 <button type="button" id="cg-save-fraud-settings" class="button button-primary"><?php _e('Save Settings', 'checkoutguard'); ?></button>
                 <span class="spinner"></span>
             </p>
+            <?php do_action('cg_fraud_blocker_settings_after'); ?>
         </div>
         </div>
     </div>
