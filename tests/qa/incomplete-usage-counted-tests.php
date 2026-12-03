@@ -268,13 +268,36 @@ if (defined('CG_DB_SCHEMA_VERSION') && version_compare(CG_DB_SCHEMA_VERSION, '1.
         $wpdb->query("ALTER TABLE {$GLOBALS['QA_T']} DROP COLUMN usage_counted");
     }
     $id11 = qa_legacy_row($c11);
+    // C12: before the migration (no column): Recover still gives usage back.
+    if (function_exists('cg_checkouts_has_usage_counted')) { cg_checkouts_has_usage_counted(true); }
+    $c12 = qa_cust('l');
+    $id12 = qa_legacy_row($c12);
+    qa_set_cart($id12, $pid);
+    qa_reset(200);
+    qa_session(['fp' => $GLOBALS['QA_TAG'] . 'nosession']);
+    $w12 = count($GLOBALS['QA_WARN']);
+    $res12 = cg_recover_order_from_entry($id12);
+    if (!empty($res12['data']['order_id'])) { $GLOBALS['QA_ORDERS'][] = (int) $res12['data']['order_id']; }
+    ok('C12', 'no column yet (before migration): Recover gives 1 use back, no warning', !empty($res12['success']) && qa_dec_calls() + qa_queued() === 1 && count($GLOBALS['QA_WARN']) === $w12, 'success=' . var_export($res12['success'] ?? null, true) . ' calls=' . qa_dec_calls() . ' queued=' . qa_queued() . ' warn=' . (count($GLOBALS['QA_WARN']) - $w12));
     update_option('cg_db_version', '1.5.0');
     delete_transient('cg_migration_retry_pause');
     if (function_exists('cg_checkouts_has_usage_counted')) { cg_checkouts_has_usage_counted(true); }
     cg_maybe_run_migrations();
     $v11 = $wpdb->get_var($wpdb->prepare("SELECT usage_counted FROM {$GLOBALS['QA_T']} WHERE id = %d", $id11));
+    // C13: a row with usage_counted NULL counts (1.5.0 behaviour).
+    $c13 = qa_cust('m');
+    $id13 = qa_legacy_row($c13);
+    $wpdb->query($wpdb->prepare("UPDATE {$GLOBALS['QA_T']} SET usage_counted = NULL WHERE id = %d", $id13));
+    qa_set_cart($id13, $pid);
+    qa_reset(200);
+    qa_session(['fp' => $GLOBALS['QA_TAG'] . 'nosession']);
+    $res13 = cg_recover_order_from_entry($id13);
+    if (!empty($res13['data']['order_id'])) { $GLOBALS['QA_ORDERS'][] = (int) $res13['data']['order_id']; }
+    ok('C13', 'usage_counted NULL: Recover gives 1 use back', !empty($res13['success']) && qa_dec_calls() + qa_queued() === 1, 'success=' . var_export($res13['success'] ?? null, true) . ' calls=' . qa_dec_calls() . ' queued=' . qa_queued());
     ok('C11', 'migration from 1.5.0: column added, existing row counted (1), db version bumped', qa_has_col() && $v11 === '1' && get_option('cg_db_version') === CG_DB_SCHEMA_VERSION, 'column=' . (qa_has_col() ? 'yes' : 'no') . ' value=' . var_export($v11, true) . ' ver=' . get_option('cg_db_version'));
 } else {
+    ok('C12', 'no column yet (before migration): Recover gives 1 use back, no warning', false, 'needs a schema above 1.5.0');
+    ok('C13', 'usage_counted NULL: Recover gives 1 use back', false, 'needs a schema above 1.5.0');
     ok('C11', 'migration from 1.5.0: column added, existing row counted (1), db version bumped', false, 'CG_DB_SCHEMA_VERSION not above 1.5.0: ' . (defined('CG_DB_SCHEMA_VERSION') ? CG_DB_SCHEMA_VERSION : 'undefined'));
 }
 ok('W', 'no PHP warnings from the plugin', count($GLOBALS['QA_WARN']) === 0, implode(' ; ', array_slice($GLOBALS['QA_WARN'], 0, 3)));
