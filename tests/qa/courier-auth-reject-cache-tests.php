@@ -23,6 +23,14 @@ global $wpdb;
 $GLOBALS['QA_OPTS_ORIG'] = get_option('cg_plugin_options', []);
 // The 401 path writes cg_sitekey_state; put it back at the end.
 $GLOBALS['QA_SITEKEY_ORIG'] = get_option('cg_sitekey_state', null);
+require_once __DIR__ . '/inc-option-snapshot.php';
+$GLOBALS['QA_SNAP'] = qa_opt_snapshot(['cg_sitekey_state']);
+// Also at shutdown, so a run that dies early still puts the options back.
+function qa_restore_opts() {
+    cg_update_options_from_hq(is_array($GLOBALS['QA_OPTS_ORIG']) ? $GLOBALS['QA_OPTS_ORIG'] : []);
+    qa_opt_restore($GLOBALS['QA_SNAP']);
+}
+register_shutdown_function('qa_restore_opts');
 $GLOBALS['QA_REJECT_ORIG'] = get_transient('cg_courier_auth_reject');
 $GLOBALS['QA_HTTP'] = ['code' => 'down'];
 $GLOBALS['QA_CALLS'] = [];
@@ -168,9 +176,9 @@ foreach (array_merge($GLOBALS['QA_PHONES'], ['01719009999']) as $p) { delete_tra
 qa_reset();
 if ($GLOBALS['QA_REJECT_ORIG'] !== false) { set_transient('cg_courier_auth_reject', $GLOBALS['QA_REJECT_ORIG'], 5 * MINUTE_IN_SECONDS); }
 $wpdb->query("DELETE FROM $table WHERE id > $max_id_before");
-cg_update_options_from_hq(is_array($GLOBALS['QA_OPTS_ORIG']) ? $GLOBALS['QA_OPTS_ORIG'] : []);
-if ($GLOBALS['QA_SITEKEY_ORIG'] === null) { delete_option('cg_sitekey_state'); } else { update_option('cg_sitekey_state', $GLOBALS['QA_SITEKEY_ORIG']); }
-ok('END', 'cg_sitekey_state is back to the value before the test', get_option('cg_sitekey_state', null) === $GLOBALS['QA_SITEKEY_ORIG'], '');
+qa_restore_opts();
+$qa_left = qa_opt_left($GLOBALS['QA_SNAP']);
+ok('END', 'cg_sitekey_state is back to the value and autoload flag before the test', $qa_left === [], 'changed: ' . implode(',', $qa_left));
 restore_error_handler();
 $R = $GLOBALS['R'];
 foreach ($R as $r) echo implode(' | ', $r), "\n";
