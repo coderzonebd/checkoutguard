@@ -12,7 +12,7 @@
  *   wp eval-file tests/qa/order-cleanup-fingerprint-tests.php
  * It inserts and deletes its own cg_incomplete_checkouts rows (session_id
  * prefix cgof-), creates and force-deletes its own orders, and restores
- * cg_api_cache and cg_last_known_plan. HQ calls are stubbed (no network).
+ * cg_api_cache, cg_last_known_plan and cg_plugin_options. HQ calls are stubbed (no network).
  */
 if (!defined('ABSPATH')) {
     exit;
@@ -62,6 +62,15 @@ function of_decrements() {
 
 $saved_cache = get_transient('cg_api_cache');
 $saved_last = get_option('cg_last_known_plan', null);
+// The decrement tests count HQ calls, and cg_call_hq_api() sends nothing
+// without an API key. Use our own key, so the result does not depend on
+// whether this site is registered or what an earlier test file left behind.
+$saved_opts = get_option('cg_plugin_options', null);
+update_option('cg_plugin_options', array_merge(is_array($saved_opts) ? $saved_opts : [], ['api_key' => 'qa-of-key']));
+// Put the options back even when a check dies half way.
+register_shutdown_function(function () use ($saved_opts) {
+    if ($saved_opts === null) { delete_option('cg_plugin_options'); } else { update_option('cg_plugin_options', $saved_opts); }
+});
 set_transient('cg_api_cache', ['plan_slug' => 'pro', 'status' => 'active', 'usage' => ['checkouts' => 50]], DAY_IN_SECONDS);
 update_option('cg_last_known_plan', ['plan_slug' => 'pro', 'status' => 'active', 'synced_at' => time()], false);
 // Storefront request: no admin screen.
@@ -235,5 +244,9 @@ unset($_COOKIE['cg_device_fp']);
 restore_error_handler();
 if ($saved_cache === false) { delete_transient('cg_api_cache'); } else { set_transient('cg_api_cache', $saved_cache, DAY_IN_SECONDS); }
 if ($saved_last === null) { delete_option('cg_last_known_plan'); } else { update_option('cg_last_known_plan', $saved_last, false); }
+// Put the options back here as well and check it; the shutdown function
+// above only covers a run that dies before this point.
+if ($saved_opts === null) { delete_option('cg_plugin_options'); } else { update_option('cg_plugin_options', $saved_opts); }
+of_check('O10', 'cg_plugin_options is back to the value before the test', get_option('cg_plugin_options', null) === $saved_opts);
 $R = $GLOBALS['OF'];
 echo 'SUMMARY ' . $R['pass'] . '/' . $R['n'] . ' ' . ($R['fail'] === 0 ? 'PASS' : 'FAIL') . "\n";
