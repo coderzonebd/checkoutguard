@@ -408,6 +408,10 @@ $ord = qa_order('processing', '');
 $r = cg_fraud_report_order($ord, 'other');
 ok('R4', 'order without phone: error, no HTTP', is_wp_error($r) && $r->get_error_code() === 'cg_fraud_no_phone', is_wp_error($r) ? $r->get_error_code() : '');
 
+// R4b: the reason has no default; a caller must pass one of the six codes.
+$rp = (new ReflectionFunction('cg_fraud_report_order'))->getParameters();
+ok('R4b', 'reason parameter is required (no default)', count($rp) === 2 && !$rp[1]->isOptional(), qa_s(count($rp) > 1 && $rp[1]->isOptional()));
+
 // R5: the AJAX handler: nonce and capability.
 add_filter('wp_doing_ajax', '__return_true');
 add_filter('wp_die_ajax_handler', function () {

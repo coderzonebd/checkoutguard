@@ -344,7 +344,7 @@ function cg_fraud_valid_reason($reason)
  *
  * @return true|WP_Error
  */
-function cg_fraud_report_order($order, $reason = 'other')
+function cg_fraud_report_order($order, $reason)
 {
     if (!cg_fraud_share_enabled()) {
         return new WP_Error('cg_fraud_optin', __('Turn on fraud report sharing in Fraud Blocker > Settings first.', 'checkoutguard'));
