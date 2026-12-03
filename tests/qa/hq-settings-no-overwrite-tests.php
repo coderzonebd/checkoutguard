@@ -50,6 +50,7 @@ function sanitize_text_field($s) { return trim((string) $s); }
 function current_time($t, $gmt = 0) { return $t === 'mysql' ? gmdate('Y-m-d H:i:s') : time(); }
 function get_site_url() { return 'https://shop.example.test'; }
 function wp_rand($a = 0, $b = 0) { return random_int($a, $b); }
+function absint($v) { return abs((int) $v); }
 function is_wp_error($v) { return $v instanceof WP_Error; }
 class WP_Error { public $c; public $m; function __construct($c = '', $m = '') { $this->c = $c; $this->m = $m; } function get_error_message() { return $this->m; } function get_error_code() { return $this->c; } }
 function wp_remote_request($url, $args) {
@@ -72,6 +73,9 @@ require $dir . '/includes/utils.php';
 require $dir . '/includes/site-key.php';
 require $dir . '/includes/admin/admin-settings-page.php';
 $pass = 0; $fail = 0;
+// Any PHP warning or notice raised by the code under test is a failure (W).
+$GLOBALS['__warn'] = [];
+set_error_handler(function ($no, $str) { $GLOBALS['__warn'][] = $str; return true; });
 function ok($name, $cond, $info = '') { global $pass, $fail; if ($cond) { $pass++; echo "PASS $name\n"; } else { $fail++; echo "FAIL $name  $info\n"; } }
 
 // Placeholder key for the stubbed options only; never a real key.
@@ -96,8 +100,8 @@ ok('S2b signed status with settings: {}: options unchanged', $r === true && $sam
 // S3 only one key sent: that key is applied, the others keep the local value.
 $reset(); $r = $sync($payload(['settings' => ['checkout_tracking_enabled' => false]]));
 ok('S3 only checkout_tracking_enabled=false: tracking off, others unchanged', $r === true && $same(array_merge($LOCAL, ['enable_checkout_tracking' => false])), json_encode($o()));
-$reset(); $r = $sync($payload(['settings' => ['data_retention_days' => 60]]));
-ok('S3b only data_retention_days=60: retention 60, flags unchanged', $r === true && $same(array_merge($LOCAL, ['data_retention_policy' => 60])), json_encode($o()));
+$reset(); $r = $sync($payload(['settings' => ['data_retention_days' => 365]]));
+ok('S3b only data_retention_days=365: retention 365, flags unchanged', $r === true && $same(array_merge($LOCAL, ['data_retention_policy' => 365])), json_encode($o()));
 // S4 all keys sent with explicit false: they are applied (an explicit off still works).
 $reset(); $r = $sync($payload(['settings' => ['checkout_tracking_enabled' => false, 'fraud_blocker_enabled' => false, 'courier_service_enabled' => false, 'data_retention_days' => 90]]));
 ok('S4 all four keys, flags false: all applied, other options kept', $r === true && $same(array_merge($LOCAL, ['enable_checkout_tracking' => false, 'enable_fraud_blocker' => false, 'enable_courier_service' => false, 'data_retention_policy' => 90])), json_encode($o()));
@@ -116,6 +120,17 @@ ok('S7 settings with unknown keys only: options unchanged', $r === true && $same
 // S8 a key sent as null counts as missing: local value kept.
 $reset(); $r = $sync($payload(['settings' => ['fraud_blocker_enabled' => null, 'data_retention_days' => null]]));
 ok('S8 keys sent as null: treated as missing, options unchanged', $r === true && $same($LOCAL), json_encode($o()));
+// S9 retention must be one of the offered values (0, 30, 90, 365); a
+// numeric string is accepted as its integer, anything else keeps the local value.
+foreach (['S9a' => ['365', 365], 'S9b' => [0, 0], 'S9c' => ['0', 0]] as $id => $c) {
+    $reset(); $r = $sync($payload(['settings' => ['data_retention_days' => $c[0]]]));
+    ok("$id data_retention_days = " . json_encode($c[0]) . ": retention {$c[1]} (int)", $r === true && $same(array_merge($LOCAL, ['data_retention_policy' => $c[1]])), json_encode($o()));
+}
+foreach (['S9d' => 60, 'S9e' => -90, 'S9e2' => '90.5', 'S9f' => 'abc', 'S9g' => 7.5, 'S9h' => '90x', 'S9i' => true, 'S9j' => [90]] as $id => $v) {
+    $reset(); $r = $sync($payload(['settings' => ['data_retention_days' => $v, 'fraud_blocker_enabled' => false]]));
+    ok("$id data_retention_days = " . json_encode($v) . ': retention kept, other key applied', $r === true && $same(array_merge($LOCAL, ['enable_fraud_blocker' => false])), json_encode($o()));
+}
+ok('W no PHP warnings or notices during the syncs', empty($GLOBALS['__warn']), json_encode(array_slice($GLOBALS['__warn'] ?? [], 0, 3)));
 ok('Z only /sites/status was answered, nothing left the machine', array_unique($GLOBALS['__hits']) === ['/api/v1/sites/status'], json_encode(array_count_values($GLOBALS['__hits'])));
 echo "RESULT $pass/" . ($pass + $fail) . "\n";
 exit($fail ? 1 : 0);

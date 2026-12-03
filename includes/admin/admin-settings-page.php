@@ -121,9 +121,16 @@ function cg_sync_with_hq($force = false)
                     $changed = true;
                 }
             }
+            // Retention is applied only when it is one of the values the
+            // settings page offers (0 = never delete); anything else keeps
+            // the local value.
             if (isset($hq_settings['data_retention_days'])) {
-                $options['data_retention_policy'] = $hq_settings['data_retention_days'];
-                $changed = true;
+                $days = $hq_settings['data_retention_days'];
+                if (is_numeric($days) && (string) absint($days) === (string) $days
+                    && in_array(absint($days), [0, 30, 90, 365], true)) {
+                    $options['data_retention_policy'] = absint($days);
+                    $changed = true;
+                }
             }
             if ($changed) {
                 cg_update_options_from_hq($options);
