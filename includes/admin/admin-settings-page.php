@@ -99,14 +99,42 @@ function cg_sync_with_hq($force = false)
         cg_remember_last_known_plan($config);
         set_transient('cg_last_synced', time(), WEEK_IN_SECONDS);
 
-        if (isset($config['settings'])) {
-            $hq_settings = (array) $config['settings'];
+        // Only keys HQ actually sends are applied. A missing key, a null
+        // value, an empty settings object or a settings value that is not
+        // an object leaves the local option as it is; an explicit false is
+        // still applied.
+        if (isset($config['settings']) && is_array($config['settings'])) {
+            $hq_settings = $config['settings'];
+            $map = [
+                'checkout_tracking_enabled' => 'enable_checkout_tracking',
+                'fraud_blocker_enabled'     => 'enable_fraud_blocker',
+                'courier_service_enabled'   => 'enable_courier_service',
+            ];
             $options = get_option('cg_plugin_options', []);
-            $options['enable_checkout_tracking'] = !empty($hq_settings['checkout_tracking_enabled']);
-            $options['enable_fraud_blocker'] = !empty($hq_settings['fraud_blocker_enabled']);
-            $options['enable_courier_service'] = !empty($hq_settings['courier_service_enabled']);
-            $options['data_retention_policy'] = $hq_settings['data_retention_days'] ?? 90;
-            cg_update_options_from_hq($options);
+            if (!is_array($options)) {
+                $options = [];
+            }
+            $changed = false;
+            foreach ($map as $hq_key => $local_key) {
+                if (isset($hq_settings[$hq_key])) {
+                    $options[$local_key] = !empty($hq_settings[$hq_key]);
+                    $changed = true;
+                }
+            }
+            // Retention is applied only when it is one of the values the
+            // settings page offers (0 = never delete); anything else keeps
+            // the local value.
+            if (isset($hq_settings['data_retention_days'])) {
+                $days = $hq_settings['data_retention_days'];
+                if (is_numeric($days) && (string) absint($days) === (string) $days
+                    && in_array(absint($days), [0, 30, 90, 365], true)) {
+                    $options['data_retention_policy'] = absint($days);
+                    $changed = true;
+                }
+            }
+            if ($changed) {
+                cg_update_options_from_hq($options);
+            }
         }
         return true;
     }
