@@ -49,17 +49,65 @@ function cg_can_perform_action($action_type)
 }
 
 
+/**
+ * Counts one use at HQ. The local usage copy goes up only when HQ answered
+ * 2xx, so a refused increment (429 at the limit, any other error, HQ down)
+ * changes nothing locally either.
+ *
+ * Same sparse-usage-map handling as cg_can_perform_action() above: a
+ * feature's first-ever use has no existing key to increment.
+ *
+ * @param string $action_type 'checkouts', 'fraud_ips', etc.
+ * @return bool True when HQ counted it (2xx).
+ */
 function cg_increment_usage_count($action_type)
 {
-    // This function remains for other actions like checkout tracking. Same
-    // sparse-usage-map handling as cg_can_perform_action() above — a
-    // feature's first-ever use has no existing key to increment.
+    $response = cg_call_hq_api('/sites/increment-usage', ['action_type' => $action_type]);
+    if (is_wp_error($response)) {
+        return false;
+    }
     $config = get_transient('cg_api_cache');
     if ($config && isset($config['limits'][$action_type])) {
         $config['usage'][$action_type] = ($config['usage'][$action_type] ?? 0) + 1;
         set_transient('cg_api_cache', $config, DAY_IN_SECONDS);
     }
-    cg_call_hq_api('/sites/increment-usage', ['action_type' => $action_type]);
+    return true;
+}
+
+/**
+ * Whether cg_incomplete_checkouts has usage_counted. Cached per request;
+ * pass $reset = true after a migration.
+ */
+function cg_checkouts_has_usage_counted($reset = false)
+{
+    static $has = null;
+    if ($reset) {
+        $has = null;
+        return false;
+    }
+    if ($has === null) {
+        global $wpdb;
+        $table = $wpdb->prefix . 'cg_incomplete_checkouts';
+        $has = !empty($wpdb->get_results("SHOW COLUMNS FROM {$table} LIKE 'usage_counted'"));
+    }
+    return $has;
+}
+
+/**
+ * Whether an incomplete checkout row was counted toward HQ usage, so that
+ * removing or recovering it may give one use back. Only usage_counted = 0
+ * (the increment was refused or never reached HQ) means no; rows from
+ * before the column (no column, NULL) count, as in 1.5.0.
+ *
+ * @param object|array|null $row A row of cg_incomplete_checkouts.
+ */
+function cg_incomplete_row_counted($row)
+{
+    $row = (array) $row;
+    if (!array_key_exists('usage_counted', $row) || $row['usage_counted'] === null) {
+        return true;
+    }
+    return (int) $row['usage_counted'] === 1;
 }
 
 

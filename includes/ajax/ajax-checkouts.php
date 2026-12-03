@@ -315,6 +315,13 @@ function cg_handle_save_checkout_data()
         // is revealed only after HQ confirmed the count; any failure leaves
         // it masked.
 
+        // Not counted until HQ accepts the increment below; only a counted
+        // row gives usage back later (cleanup, Recover, manual invoice).
+        $track_counted = cg_checkouts_has_usage_counted();
+        if ($track_counted) {
+            $data_to_save['usage_counted'] = 0;
+        }
+
         $result = $wpdb->insert(
             $table_name,
             $data_to_save,
@@ -324,7 +331,9 @@ function cg_handle_save_checkout_data()
         $new_record_id = (int) $wpdb->insert_id;
         cg_incomplete_insert_unlock();
         if ($result !== false) {
-            cg_increment_usage_count('checkouts');
+            if (cg_increment_usage_count('checkouts') && $track_counted) {
+                $wpdb->update($table_name, ['usage_counted' => 1], ['id' => $new_record_id], ['%d'], ['%d']);
+            }
             if (function_exists('cg_contact_reveal_commit')) {
                 cg_contact_reveal_commit($new_record_id, $reveal_decision);
             }
@@ -1084,7 +1093,7 @@ function cg_recover_order_from_entry($entry_id, $confirm_partial = false)
         if ($updated !== false) {
             // A recovered row is not counted as an incomplete checkout:
             // give its usage back, as the manual invoice does.
-            if ($updated === 1) {
+            if ($updated === 1 && cg_incomplete_row_counted($entry)) {
                 cg_decrement_usage_count('checkouts');
             }
             cg_delete_incomplete_checkout_on_order_completion($order_id);
