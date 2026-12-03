@@ -548,6 +548,6 @@ if ($saved_last === null) { delete_option('cg_last_known_plan'); } else { update
 // Put the options back here as well and check it; the shutdown function
 // above only covers a run that dies before this point.
 if ($saved_opts === null) { delete_option('cg_plugin_options'); } else { update_option('cg_plugin_options', $saved_opts); }
-mi_check('M-restore cg_plugin_options is back to the value before the test', get_option('cg_plugin_options', null) === $saved_opts);
+mi_check('M10 cg_plugin_options is back to the value before the test', get_option('cg_plugin_options', null) === $saved_opts);
 $R = $GLOBALS['R'];
 echo "== {$R['pass']} pass, {$R['fail']} fail\n";
