@@ -3129,7 +3129,7 @@ msgid "Checkout records, invoices, blocklists, and most operational data are sto
 msgstr ""
 
 #: includes/privacy.php:46
-msgid "For license validation, usage limits, settings synchronization, and plugin analytics, CheckoutGuard sends limited site and administrator information to CheckoutGuard Headquarters at li.czbd.app. This may include the site domain, a domain hash, administrator email address, site name, WordPress/WooCommerce/PHP/MySQL versions, active theme, plugin version, selected plugin settings, feature-usage summaries, license status, and timestamps. Plugin analytics is sent from the plugin to this service even when licensing data is otherwise stored locally."
+msgid "For license validation, usage limits, settings synchronization, and plugin analytics, CheckoutGuard sends limited site and administrator information to CheckoutGuard Headquarters at li.coderzonebd.com. This may include the site domain, a domain hash, administrator email address, site name, WordPress/WooCommerce/PHP/MySQL versions, active theme, plugin version, selected plugin settings, feature-usage summaries, license status, and timestamps. Plugin analytics is sent from the plugin to this service even when licensing data is otherwise stored locally."
 msgstr ""
 
 #: includes/privacy.php:47

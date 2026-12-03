@@ -14,6 +14,11 @@
 if (!defined('ABSPATH')) {
     exit;
 }
+// These checks count HQ requests per call with HQ down. Run them as after
+// CG_HQ_LEGACY_FALLBACK_UNTIL so the former-host fallback (which adds one
+// more request while both hosts are down) is off; the fallback itself is
+// covered by hq-host-fallback-tests.php.
+$GLOBALS['cg_hq_now_override'] = defined('CG_HQ_LEGACY_FALLBACK_UNTIL') ? (int) CG_HQ_LEGACY_FALLBACK_UNTIL : null;
 global $wpdb;
 $GLOBALS['QA_OPTS_ORIG'] = get_option('cg_plugin_options', []);
 $GLOBALS['QA_REJECT_ORIG'] = get_transient('cg_courier_auth_reject');

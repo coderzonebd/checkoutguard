@@ -18,11 +18,16 @@ foreach (['cg_plugin_options', 'cg_license_status'] as $o) {
 }
 $GLOBALS['QA_REQ'] = [];
 $GLOBALS['QA_OTHER'] = [];
+$GLOBALS['QA_LEGACY'] = [];
 add_filter('pre_http_request', function ($pre, $args, $url) {
     $hq = rtrim((string) CG_HEADQUARTERS_URL, '/');
     $headers = isset($args['headers']) && is_array($args['headers']) ? $args['headers'] : [];
     if (strpos((string) $url, $hq . '/') === 0) {
         $GLOBALS['QA_REQ'][] = ['path' => preg_replace('#^.*?/api/v1#', '', (string) parse_url($url, PHP_URL_PATH)), 'headers' => $headers];
+    } elseif (defined('CG_HQ_LEGACY_URL') && strpos((string) $url, rtrim((string) CG_HQ_LEGACY_URL, '/') . '/') === 0) {
+        // Former HQ host, reached only through the date-gated fallback in
+        // cg_hq_remote_request(); it is HQ, so the header belongs there too.
+        $GLOBALS['QA_LEGACY'][] = ['headers' => $headers];
     } else {
         $GLOBALS['QA_OTHER'][] = ['host' => (string) parse_url($url, PHP_URL_HOST), 'headers' => $headers];
     }
@@ -88,7 +93,8 @@ ok('V2', 'analytics sends X-CG-Version = CG_VERSION', count($r) === 1 && $v === 
 
 // V3: no other code path sends HTTP to HQ on its own. Every wp_remote_* /
 // wp_safe_remote_* call in the plugin (vendored Appsero excluded) must be one
-// of the two known HQ senders; a new one must add the header and this list.
+// of the two known HQ senders: cg_hq_remote_request() in utils.php (used by
+// cg_call_hq_api()) and analytics; a new one must add the header and this list.
 $root = rtrim(CG_PLUGIN_DIR, '/');
 $found = [];
 $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
@@ -105,7 +111,7 @@ foreach ($it as $f) {
 }
 $found = array_values(array_unique($found));
 sort($found);
-ok('V3', 'only cg_call_hq_api() and analytics send HTTP', $found === ['includes/analytics.php', 'includes/utils.php'], 'found=' . json_encode($found) . ' hint: a new HQ sender must add X-CG-Version and be added to this list; a match inside a comment only needs rewording');
+ok('V3', 'only cg_hq_remote_request() and analytics send HTTP', $found === ['includes/analytics.php', 'includes/utils.php'], 'found=' . json_encode($found) . ' hint: a new HQ sender must add X-CG-Version and be added to this list; a match inside a comment only needs rewording');
 
 // V4: the header is not leaked to non-HQ hosts. Make one real non-HQ request
 // (answered by the filter above, never sent) so a global http_request_args
@@ -118,6 +124,13 @@ foreach ($others as $x) {
     if (qa_header($x['headers'], 'X-CG-Version') !== null) { $leak++; }
 }
 ok('V4', 'no X-CG-Version on requests to other hosts', $probe === 1 && $leak === 0, 'other=' . count($others) . " probe=$probe leak=$leak");
+
+// V5: requests that fell back to the former HQ host carry the header too.
+$legacy_missing = 0;
+foreach ($GLOBALS['QA_LEGACY'] as $x) {
+    if (qa_header($x['headers'], 'X-CG-Version') !== CG_VERSION) { $legacy_missing++; }
+}
+ok('V5', 'fallback requests to the former HQ host send X-CG-Version', $legacy_missing === 0, 'legacy=' . count($GLOBALS['QA_LEGACY']) . " missing=$legacy_missing");
 
 foreach ($GLOBALS['QA_ORIG'] as $o => $v) {
     if ($v === null) { delete_option($o); } else { update_option($o, $v); }
