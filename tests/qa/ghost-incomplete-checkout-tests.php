@@ -280,11 +280,14 @@ try {
     $ext = wp_using_ext_object_cache();
     $tkey = '_transient_timeout_cg_ordered_' . md5($c['fp']);
     $t0 = (int) get_option($tkey);
-    $shift = function ($elapsed) use ($t0) {
+    // Measured from the clock now, not from $t0: when the order and cleanup
+    // above take more than a second, $t0 - 59 is already in the past and the
+    // +59 save is released too early.
+    $shift = function ($elapsed) {
         foreach (array_unique($GLOBALS['QA_MARKS']) as $v) {
             $k = '_transient_timeout_cg_ordered_' . md5(strtolower(trim((string) $v)));
             if (get_option($k) !== false) {
-                update_option($k, $t0 - $elapsed, false);
+                update_option($k, time() + CG_ORDER_PLACED_MARK_TTL - $elapsed, false);
             }
         }
     };
