@@ -332,7 +332,16 @@ function cg_handle_save_checkout_data()
         cg_incomplete_insert_unlock();
         if ($result !== false) {
             if (cg_increment_usage_count('checkouts') && $track_counted) {
-                $wpdb->update($table_name, ['usage_counted' => 1], ['id' => $new_record_id], ['%d'], ['%d']);
+                $marked = $wpdb->update($table_name, ['usage_counted' => 1], ['id' => $new_record_id], ['%d'], ['%d']);
+                // The row can be gone already: an order placed while HQ was
+                // answering removes it as uncounted, with no decrement. HQ
+                // has counted it, so give that use back here.
+                if ($marked === 0) {
+                    $still_there = $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$table_name} WHERE id = %d", $new_record_id));
+                    if ((int) $still_there === 0) {
+                        cg_queue_usage_decrement('checkouts', 1, 'gone-' . $new_record_id);
+                    }
+                }
             }
             if (function_exists('cg_contact_reveal_commit')) {
                 cg_contact_reveal_commit($new_record_id, $reveal_decision);
