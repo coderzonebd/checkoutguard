@@ -150,6 +150,22 @@ function qa_dup_cleanup()
 $saved_options = get_option('cg_plugin_options', []);
 // K deletes cg_db_version to simulate a fresh install; put it back at the end.
 $saved_db_version = get_option('cg_db_version', null);
+// cg_plugin_activate() in K also writes the license status and the register
+// back-off. Put both back at the end (and at shutdown if the run dies early).
+$saved_side = [];
+foreach (['cg_license_status', 'cg_register_next_allowed_at'] as $side_key) {
+    $saved_side[$side_key] = get_option($side_key, null);
+}
+$restore_side = function () use ($saved_side) {
+    foreach ($saved_side as $side_key => $side_val) {
+        if ($side_val === null) {
+            delete_option($side_key);
+        } else {
+            update_option($side_key, $side_val);
+        }
+    }
+};
+register_shutdown_function($restore_side);
 $product = qa_dup_product();
 
 // Test data only (made-up names, numbers and addresses).
@@ -717,5 +733,13 @@ if ($saved_db_version === null) {
 } else {
     update_option('cg_db_version', $saved_db_version);
 }
+$restore_side();
+$side_left = [];
+foreach ($saved_side as $side_key => $side_val) {
+    if (get_option($side_key, null) !== $side_val) {
+        $side_left[] = $side_key;
+    }
+}
+qa_dup_check('K-end license status and register back-off are back to the values before the test', $side_left === [], 'changed: ' . implode(',', $side_left));
 
 echo 'RESULT pass=' . $GLOBALS['qa_pass'] . ' fail=' . $GLOBALS['qa_fail'] . ' skip=' . $GLOBALS['qa_skip'] . "\n";
