@@ -307,9 +307,13 @@ try {
     $oid = qa_order($c);
     $before = time();
     cg_delete_incomplete_checkout_on_order_completion($oid);
+    $after = time();
+    // The mark is written at some second between $before and $after, so its
+    // time left counted from $before is between TTL and TTL + the seconds the
+    // call took. A slow call must not make this check fail.
     $left = (int) get_option('_transient_timeout_cg_ordered_' . md5($c['fp'])) - $before;
     $ttl = defined('CG_ORDER_PLACED_MARK_TTL') ? CG_ORDER_PLACED_MARK_TTL : null;
-    qa_check($R, 'G12c', 'mark TTL is the CG_ORDER_PLACED_MARK_TTL constant (60) and is used for the mark', $ttl === 60 && $left >= $ttl - 1 && $left <= $ttl + 1, 'const=' . var_export($ttl, true) . " left=$left");
+    qa_check($R, 'G12c', 'mark TTL is the CG_ORDER_PLACED_MARK_TTL constant (60) and is used for the mark', $ttl === 60 && $left >= $ttl && $left <= $ttl + ($after - $before), 'const=' . var_export($ttl, true) . " left=$left took=" . ($after - $before));
 
     qa_check($R, 'G9', 'no PHP warnings from the plugin', empty($GLOBALS['QA_WARN']), implode(' ; ', array_slice($GLOBALS['QA_WARN'], 0, 3)));
 } catch (Throwable $e) {

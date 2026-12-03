@@ -22,7 +22,7 @@ $GLOBALS['cg_hq_now_override'] = defined('CG_HQ_LEGACY_FALLBACK_UNTIL') ? (int) 
 require_once __DIR__ . '/inc-reconnect-lock.php';
 $GLOBALS['QA_NOW'] = 1800000000;
 $GLOBALS['QA_ORIG'] = [];
-foreach (['cg_plugin_options', 'cg_license_status', 'cg_register_next_allowed_at', 'cg_register_manual_next_allowed_at', 'cg_sitekey_state'] as $o) {
+foreach (['cg_plugin_options', 'cg_license_status', 'cg_register_next_allowed_at', 'cg_register_manual_next_allowed_at', 'cg_sitekey_state', 'cg_status_next_allowed_at'] as $o) {
     $GLOBALS['QA_ORIG'][$o] = get_option($o, null);
 }
 $GLOBALS['QA_USER_ORIG'] = get_current_user_id();
@@ -296,6 +296,11 @@ qa_reset();
 foreach ($GLOBALS['QA_ORIG'] as $name => $val) {
     if ($val === null) { delete_option($name); } elseif ($name === 'cg_plugin_options') { cg_update_options_from_hq($val); } else { update_option($name, $val); }
 }
+$qa_left = [];
+foreach ($GLOBALS['QA_ORIG'] as $name => $val) {
+    if ($name !== 'cg_plugin_options' && get_option($name, null) !== $val) { $qa_left[] = $name; }
+}
+ok('END', 'saved options (except cg_plugin_options) are back to the values before the test', $qa_left === [], 'changed: ' . implode(',', $qa_left));
 wp_set_current_user($GLOBALS['QA_USER_ORIG']);
 restore_error_handler();
 $R = $GLOBALS['R'];

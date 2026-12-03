@@ -21,6 +21,8 @@ if (!defined('ABSPATH')) {
 $GLOBALS['cg_hq_now_override'] = defined('CG_HQ_LEGACY_FALLBACK_UNTIL') ? (int) CG_HQ_LEGACY_FALLBACK_UNTIL : null;
 global $wpdb;
 $GLOBALS['QA_OPTS_ORIG'] = get_option('cg_plugin_options', []);
+// The 401 path writes cg_sitekey_state; put it back at the end.
+$GLOBALS['QA_SITEKEY_ORIG'] = get_option('cg_sitekey_state', null);
 $GLOBALS['QA_REJECT_ORIG'] = get_transient('cg_courier_auth_reject');
 $GLOBALS['QA_HTTP'] = ['code' => 'down'];
 $GLOBALS['QA_CALLS'] = [];
@@ -167,6 +169,8 @@ qa_reset();
 if ($GLOBALS['QA_REJECT_ORIG'] !== false) { set_transient('cg_courier_auth_reject', $GLOBALS['QA_REJECT_ORIG'], 5 * MINUTE_IN_SECONDS); }
 $wpdb->query("DELETE FROM $table WHERE id > $max_id_before");
 cg_update_options_from_hq(is_array($GLOBALS['QA_OPTS_ORIG']) ? $GLOBALS['QA_OPTS_ORIG'] : []);
+if ($GLOBALS['QA_SITEKEY_ORIG'] === null) { delete_option('cg_sitekey_state'); } else { update_option('cg_sitekey_state', $GLOBALS['QA_SITEKEY_ORIG']); }
+ok('END', 'cg_sitekey_state is back to the value before the test', get_option('cg_sitekey_state', null) === $GLOBALS['QA_SITEKEY_ORIG'], '');
 restore_error_handler();
 $R = $GLOBALS['R'];
 foreach ($R as $r) echo implode(' | ', $r), "\n";
