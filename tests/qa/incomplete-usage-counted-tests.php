@@ -35,6 +35,12 @@ add_filter('pre_http_request', function ($pre, $args, $url) {
     $body = json_decode((string) ($args['body'] ?? ''), true);
     $GLOBALS['QA_LOG'][] = $path . ':' . (is_array($body) ? (string) ($body['action_type'] ?? '') : '');
     $code = $path === '/sites/increment-usage' ? $GLOBALS['QA_INC'] : 200;
+    // Runs once while the increment request is in flight (C14).
+    if ($path === '/sites/increment-usage' && !empty($GLOBALS['QA_DURING_INC'])) {
+        $during = $GLOBALS['QA_DURING_INC'];
+        $GLOBALS['QA_DURING_INC'] = null;
+        $during();
+    }
     if ($code === 'down') {
         return new WP_Error('http_request_failed', 'cURL error 7: Failed to connect');
     }
@@ -260,6 +266,32 @@ qa_reset(200);
 $o10 = qa_order($c10['email'], 'cg-manual-invoice');
 cg_delete_incomplete_checkout_on_order_completion($o10);
 ok('C10', 'manual invoice, counted row kept as recovered: 1 decrement in all', qa_dec_calls() + qa_queued() === 1, 'calls=' . qa_dec_calls() . ' queued=' . qa_queued());
+
+// C14: the order is placed while the increment is in flight: the cleanup
+// removes the still-uncounted row without a decrement, then HQ answers 2xx.
+// HQ counted a row that no longer exists, so one decrement is queued and the
+// local copy ends where it started.
+qa_reset(200);
+$c14 = qa_cust('n');
+$GLOBALS['QA_DURING_INC'] = function () use ($c14) {
+    $o14 = qa_order($c14['email']);
+    cg_delete_incomplete_checkout_on_order_completion($o14);
+    qa_session($c14);
+};
+$r14 = qa_save($c14);
+$GLOBALS['QA_DURING_INC'] = null;
+ok('C14', 'order placed during the increment: row gone, HQ 2xx, 1 decrement queued, local usage unchanged', $r14 === null && qa_rows_of($c14['email']) === 0 && qa_queued() === 1 && qa_usage() === 10, 'row=' . ($r14 === null ? 'gone' : 'kept') . ' queued=' . qa_queued() . ' usage=' . qa_usage() . ' calls=' . qa_dec_calls());
+// C15: the update changes 0 rows but the row is still there (already marked
+// counted by another request): HQ keeps the count, no decrement.
+qa_reset(200);
+$c15 = qa_cust('o');
+$GLOBALS['QA_DURING_INC'] = function () use ($c15) {
+    global $wpdb;
+    $wpdb->query($wpdb->prepare("UPDATE {$GLOBALS['QA_T']} SET usage_counted = 1 WHERE device_fingerprint = %s", $c15['fp']));
+};
+$r15 = qa_save($c15);
+$GLOBALS['QA_DURING_INC'] = null;
+ok('C15', 'row already marked counted during the increment: row kept, 0 decrements queued', is_array($r15) && qa_counted($r15) === '1' && qa_queued() === 0 && qa_usage() === 11, 'counted=' . var_export(qa_counted($r15), true) . ' queued=' . qa_queued() . ' usage=' . qa_usage());
 
 // C11: migration from 1.5.0 adds the column with existing rows counted.
 if (defined('CG_DB_SCHEMA_VERSION') && version_compare(CG_DB_SCHEMA_VERSION, '1.5.0', '>')) {
