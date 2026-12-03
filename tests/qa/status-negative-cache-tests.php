@@ -65,10 +65,13 @@ add_action(version_compare($GLOBALS['wp_version'], '6.8', '>=') ? 'set_transient
         $GLOBALS['QA_TEXP'][$transient] = $GLOBALS['QA_NOW'] + (int) $expiration;
     }
 }, 10, 3);
-$GLOBALS['QA_LOG'] = []; $GLOBALS['QA_ROUTES'] = [];
+$GLOBALS['QA_LOG'] = []; $GLOBALS['QA_ROUTES'] = []; $GLOBALS['QA_STATUS_HOSTS'] = [];
 add_filter('pre_http_request', function ($pre, $args, $url) {
     $path = preg_replace('#^.*?/api/v1#', '', (string) parse_url($url, PHP_URL_PATH));
     $GLOBALS['QA_LOG'][] = $path;
+    if ($path === '/sites/status') {
+        $GLOBALS['QA_STATUS_HOSTS'][] = (string) parse_url($url, PHP_URL_HOST);
+    }
     $r = $GLOBALS['QA_ROUTES'][$path] ?? ['code' => 'down'];
     if ($r['code'] === 'down') {
         return new WP_Error('http_request_failed', 'cURL error 7: Failed to connect');
@@ -112,7 +115,7 @@ function qa_reset() {
     $o['api_key'] = 'qa-own-key-not-real';
     cg_update_options_from_hq($o);
     update_option('cg_license_status', 'active');
-    $GLOBALS['QA_LOG'] = []; $GLOBALS['QA_ROUTES'] = []; $GLOBALS['QA_NOW'] = $GLOBALS['QA_T0']; $GLOBALS['QA_TEXP'] = [];
+    $GLOBALS['QA_LOG'] = []; $GLOBALS['QA_ROUTES'] = []; $GLOBALS['QA_STATUS_HOSTS'] = []; $GLOBALS['QA_NOW'] = $GLOBALS['QA_T0']; $GLOBALS['QA_TEXP'] = [];
     wp_set_current_user(0);
     // A save that passed the limit check stored a row under this process's
     // WooCommerce session; drop it so the next case starts with no row.
@@ -233,13 +236,24 @@ qa_reset(); $GLOBALS['QA_ROUTES'] = ['/sites/status' => ['code' => 403, 'body' =
 $n = qa_saves_at([0, 2, 4, 6, 8, 10, 12]);
 ok('N7', '403 site_key_required: 7 saves in 13 s -> 1 status call', $n === 1, "status=$n calls=" . json_encode(array_count_values($GLOBALS['QA_LOG'])));
 
-// N8: other failed syncs (HQ down, timeout, 401, 500, 200 with a bad signature) -> one status call per 60 s each.
-$n8 = [];
+// N8: other failed syncs (HQ down, timeout, 401, 500, 200 with a bad signature) -> one failed sync per 60 s each.
+// HQ down is a connect error: while CG_HQ_LEGACY_FALLBACK_UNTIL has not passed,
+// cg_hq_remote_request() repeats that one sync once on CG_HQ_LEGACY_URL, so it is
+// exactly 2 status calls, new host then former host. The fallback window is
+// pinned open here so the count does not depend on the real date. A timeout or
+// any HTTP answer is final: 1 call.
+$n8 = []; $n8_hosts = [];
+$n8_prev_now = $GLOBALS['cg_hq_now_override'] ?? null;
+$GLOBALS['cg_hq_now_override'] = (int) CG_HQ_LEGACY_FALLBACK_UNTIL - DAY_IN_SECONDS;
 foreach (['down' => ['code' => 'down'], 'timeout' => ['code' => 'timeout'], '401' => ['code' => 401, 'body' => ['message' => 'qa']], '500' => ['code' => 500, 'body' => ['message' => 'qa']], 'badsig' => ['code' => 200, 'body' => ['payload_string' => '{}', 'signature' => 'AAAA']]] as $k => $route) {
     qa_reset(); $GLOBALS['QA_ROUTES'] = ['/sites/status' => $route];
     $n8[$k] = qa_saves_at([0, 2, 4, 6, 8, 10, 12]);
+    $n8_hosts[$k] = $GLOBALS['QA_STATUS_HOSTS'];
 }
-ok('N8', 'HQ down / timeout / 401 / 500 / bad signature: 7 saves in 13 s -> 1 status call each', $n8 === ['down' => 1, 'timeout' => 1, '401' => 1, '500' => 1, 'badsig' => 1], json_encode($n8));
+$GLOBALS['cg_hq_now_override'] = $n8_prev_now;
+$n8_new = (string) parse_url(CG_HEADQUARTERS_URL, PHP_URL_HOST);
+$n8_old = (string) parse_url(CG_HQ_LEGACY_URL, PHP_URL_HOST);
+ok('N8', 'HQ down: 7 saves in 13 s -> 2 status calls (new host, then former host); timeout / 401 / 500 / bad signature -> 1 status call each', $n8 === ['down' => 2, 'timeout' => 1, '401' => 1, '500' => 1, 'badsig' => 1] && $n8_hosts['down'] === [$n8_new, $n8_old] && $n8_hosts['timeout'] === [$n8_new], json_encode(['n' => $n8, 'hosts' => $n8_hosts]));
 
 // N9: recovery: after the wait a verified status is stored, the wait is cleared
 // and later saves send no status call (cache hit).
