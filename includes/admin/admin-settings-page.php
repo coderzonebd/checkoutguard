@@ -302,7 +302,9 @@ function cg_get_hq_synced_settings($options)
 {
     $options = is_array($options) ? $options : [];
     return [
-        'checkout_tracking_enabled' => !empty($options['enable_checkout_tracking']),
+        // Same rule as the runtime: a missing key means on, so HQ never
+        // stores (and later syncs back) a false the owner did not choose.
+        'checkout_tracking_enabled' => cg_is_checkout_tracking_enabled($options),
         'fraud_blocker_enabled' => !empty($options['enable_fraud_blocker']),
         'courier_service_enabled' => !empty($options['enable_courier_service']),
         'data_retention_days' => isset($options['data_retention_policy']) ? absint($options['data_retention_policy']) : 90,

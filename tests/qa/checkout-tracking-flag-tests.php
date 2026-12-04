@@ -33,8 +33,12 @@ $GLOBALS['QA_USER_ORIG'] = get_current_user_id();
 $admins = get_users(['role' => 'administrator', 'number' => 1, 'fields' => 'ID']);
 $GLOBALS['QA_ADMIN'] = (int) ($admins[0] ?? 1);
 $GLOBALS['QA_LOG'] = [];
+$GLOBALS['QA_PUSH'] = [];
 add_filter('pre_http_request', function ($pre, $args, $url) {
     $GLOBALS['QA_LOG'][] = preg_replace('#^.*?/api/v1#', '', (string) parse_url($url, PHP_URL_PATH));
+    if (strpos($url, '/sites/settings') !== false) {
+        $GLOBALS['QA_PUSH'][] = json_decode((string) ($args['body'] ?? ''), true);
+    }
     // Courier lookups get a 422: an error, so nothing is cached for the
     // placeholder number, and a 4xx starts no site-wide courier wait.
     $code = strpos($url, 'courier') !== false ? 422 : 200;
@@ -187,6 +191,44 @@ qa_set_flag(false);
 $a = qa_toggle_checked($field); $b = qa_toggle_checked($tab);
 ok('S2', 'flag false: settings field and module card are unchecked', $a === [false] && is_array($b) && $b !== [] && !in_array(true, $b, true), 'field=' . json_encode($a) . ' card=' . json_encode($b));
 wp_set_current_user(0);
+
+// P: the settings HQ stores follow the same rule as the runtime, so a
+// missing key is pushed as on and the next sync cannot bring back a false
+// the owner never chose.
+$p = [];
+foreach ([['missing', []], ['false', ['enable_checkout_tracking' => false]], ['"0"', ['enable_checkout_tracking' => '0']], ['true', ['enable_checkout_tracking' => true]]] as $c) {
+    $p[$c[0]] = cg_get_hq_synced_settings($c[1])['checkout_tracking_enabled'];
+}
+ok('P1', 'HQ payload: missing key -> true, false / "0" -> false, true -> true', $p === ['missing' => true, 'false' => false, '"0"' => false, 'true' => true], json_encode($p));
+
+// P2: real push. Key missing, the owner changes another synced setting
+// (fraud blocker): HQ gets checkout_tracking_enabled = true.
+qa_set_flag('absent');
+$o = get_option('cg_plugin_options');
+$o['enable_fraud_blocker'] = empty($o['enable_fraud_blocker']);
+$GLOBALS['QA_PUSH'] = [];
+update_option('cg_plugin_options', $o);
+$sent = $GLOBALS['QA_PUSH'];
+ok('P2', 'key missing + other synced change: pushed checkout_tracking_enabled is true', count($sent) === 1 && ($sent[0]['settings']['checkout_tracking_enabled'] ?? null) === true, 'pushed=' . json_encode($sent));
+
+// P3: key missing -> explicit false is a real change: pushed as false.
+$o = get_option('cg_plugin_options');
+$o['enable_checkout_tracking'] = false;
+$GLOBALS['QA_PUSH'] = [];
+update_option('cg_plugin_options', $o);
+$sent = $GLOBALS['QA_PUSH'];
+ok('P3', 'key missing -> explicit false: pushed checkout_tracking_enabled is false', count($sent) === 1 && ($sent[0]['settings']['checkout_tracking_enabled'] ?? null) === false, 'pushed=' . json_encode($sent));
+
+// U: the settings form. An unchecked box is not in the POST; the sanitize
+// callback stores an explicit false and the runtime then stays off.
+qa_set_flag(true);
+$san = cg_sanitize_and_sync_settings(['data_retention_policy' => 90, 'enable_fraud_blocker' => '1']);
+update_option('cg_plugin_options', $san);
+$before = qa_rows();
+$j = qa_save(30);
+ok('U1', 'form save with the box unchecked: stored false, then the save is skipped', ($san['enable_checkout_tracking'] ?? 'missing') === false && cg_is_checkout_tracking_enabled() === false && qa_rows() === $before && ($j['data']['skipped'] ?? null) === true, 'stored=' . json_encode($san['enable_checkout_tracking'] ?? 'missing') . ' rows=' . (qa_rows() - $before) . ' answer=' . json_encode($j));
+$san = cg_sanitize_and_sync_settings(['data_retention_policy' => 90, 'enable_checkout_tracking' => '1']);
+ok('U2', 'form save with the box checked: stored true (control)', ($san['enable_checkout_tracking'] ?? 'missing') === true, 'stored=' . json_encode($san['enable_checkout_tracking'] ?? 'missing'));
 
 // R1: live ratio lookup (shop staff, courier on) still runs with tracking off:
 // it is not refused and it asks HQ.
