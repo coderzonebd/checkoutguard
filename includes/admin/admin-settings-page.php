@@ -844,7 +844,8 @@ function cg_render_settings_tab()
                 ],
             ];
             foreach ($modules as $module):
-                $checked = !empty($options[$module['key']]);
+                // A missing tracking key means on (see cg_is_checkout_tracking_enabled()).
+                $checked = $module['key'] === 'enable_checkout_tracking' ? cg_is_checkout_tracking_enabled($options) : !empty($options[$module['key']]);
                 ?>
                 <div class="cg-module-card <?php echo $checked ? 'cg-module-card--active' : ''; ?>">
                     <div class="cg-module-card__icon" style="background: <?php echo esc_attr($module['color']); ?>20; color: <?php echo esc_attr($module['color']); ?>;">
@@ -996,7 +997,7 @@ function cg_render_exclude_roles_field()
 function cg_render_enable_checkout_tracking_field()
 {
     $options = get_option('cg_plugin_options', []);
-    $checked = !empty($options['enable_checkout_tracking']) ? 'checked' : '';
+    $checked = cg_is_checkout_tracking_enabled($options) ? 'checked' : '';
     echo "<label><input type='checkbox' name='cg_plugin_options[enable_checkout_tracking]' value='1' {$checked}> " . __('Enable this module.', 'checkoutguard') . '</label>';
     echo '<p class="description">' . __('This allows the plugin to track incomplete checkouts.', 'checkoutguard') . '</p>';
 }
