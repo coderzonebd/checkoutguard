@@ -166,11 +166,18 @@ function qa_set_now($t) {
     // while the test runs. Re-anchor each cg_* transient the plugin set in
     // this case to its expiry on the plugin clock (set time + TTL), so its
     // remaining life is the same on a fast or a slow machine. A cg_*
-    // transient set some other way is only moved back by the clock step.
+    // transient this run made some other way is only moved back by the clock
+    // step; one from before the run is not touched.
     $rn = time();
     $names = $wpdb->get_col("SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE '\\_transient\\_timeout\\_cg\\_%'");
     foreach ($names as $name) {
         $tr = substr($name, strlen('_transient_timeout_'));
+        // Not this run's: a cg_* transient that was there before the run and
+        // that the plugin has not set again in this case is left alone. With
+        // many leftover cg_ordered_* rows this also keeps each step cheap.
+        if (!isset($GLOBALS['QA_TEXP'][$tr]) && isset($GLOBALS['QA_OPT_SNAP'][$name])) {
+            continue;
+        }
         if (isset($GLOBALS['QA_TEXP'][$tr])) {
             $left = $GLOBALS['QA_TEXP'][$tr] - $new;
             // WP keeps a transient while timeout == now (expired only when timeout < now).
