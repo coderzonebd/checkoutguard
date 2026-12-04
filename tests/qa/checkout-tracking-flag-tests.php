@@ -26,6 +26,11 @@ $GLOBALS['QA_T'] = $wpdb->prefix . 'cg_incomplete_checkouts';
 $GLOBALS['QA_LRC'] = 'cg_lrc_' . md5('127.0.0.1');
 $GLOBALS['QA_ORIG'] = ['cg_plugin_options' => get_option('cg_plugin_options', null), 'cg_api_cache' => get_transient('cg_api_cache'), 'lrc' => get_transient($GLOBALS['QA_LRC']), 'status' => get_option('cg_license_status', null)];
 $GLOBALS['QA_WAIT'] = get_transient(CG_COURIER_TIMEOUT_WAIT_TRANSIENT);
+// Options the registration path (A block) may change or delete.
+$GLOBALS['QA_OPTS'] = [];
+foreach ([CG_REGISTER_GATE_OPTION, CG_REGISTER_MANUAL_GATE_OPTION, CG_REGISTER_ALREADY_REGISTERED_OPTION, 'cg_status_next_allowed_at'] as $k) {
+    $GLOBALS['QA_OPTS'][$k] = get_option($k, null);
+}
 register_shutdown_function(function () {
     qa_restore();
 });
@@ -42,11 +47,14 @@ add_filter('pre_http_request', function ($pre, $args, $url) {
     // Courier lookups get a 422: an error, so nothing is cached for the
     // placeholder number, and a 4xx starts no site-wide courier wait.
     $code = strpos($url, 'courier') !== false ? 422 : 200;
-    return ['headers' => new WpOrg\Requests\Utility\CaseInsensitiveDictionary([]), 'body' => $code === 200 ? '{"status":"success"}' : '{"error":"qa down"}', 'response' => ['code' => $code, 'message' => ''], 'cookies' => [], 'filename' => null];
+    $ok = strpos($url, '/sites/register') !== false ? '{"status":"success","api_key":"qa-tf-key-reg"}' : '{"status":"success"}';
+    return ['headers' => new WpOrg\Requests\Utility\CaseInsensitiveDictionary([]), 'body' => $code === 200 ? $ok : '{"error":"qa down"}', 'response' => ['code' => $code, 'message' => ''], 'cookies' => [], 'filename' => null];
 }, PHP_INT_MAX, 3);
 $GLOBALS['QA_WARN'] = [];
+// The plugin dir may be a symlink; PHP reports the real path of each file.
+$GLOBALS['QA_PLUGIN_REAL'] = (string) realpath(WP_PLUGIN_DIR . '/checkoutguard');
 set_error_handler(function ($no, $str, $file, $line) {
-    if (strpos($file, 'checkoutguard') !== false) {
+    if (strpos($file, 'checkoutguard') !== false || ($GLOBALS['QA_PLUGIN_REAL'] !== '' && strpos($file, $GLOBALS['QA_PLUGIN_REAL'] . '/') === 0)) {
         $GLOBALS['QA_WARN'][] = "$str @ " . basename($file) . ":$line";
     }
     return false;
@@ -219,15 +227,24 @@ update_option('cg_plugin_options', $o);
 $sent = $GLOBALS['QA_PUSH'];
 ok('P3', 'key missing -> explicit false: pushed checkout_tracking_enabled is false', count($sent) === 1 && ($sent[0]['settings']['checkout_tracking_enabled'] ?? null) === false, 'pushed=' . json_encode($sent));
 
-// U: the settings form. An unchecked box is not in the POST; the sanitize
-// callback stores an explicit false and the runtime then stays off.
+// U: the settings form (options.php, option_page cg_settings, valid nonce).
+// An unchecked box is not in the POST; the sanitize callback stores an
+// explicit false and the runtime then stays off.
+function qa_form_post($page = 'cg_settings', $nonce = null) {
+    $_POST = $_REQUEST = ['option_page' => $page, '_wpnonce' => $nonce === null ? wp_create_nonce('cg_settings-options') : $nonce];
+}
 qa_set_flag(true);
+wp_set_current_user($GLOBALS['QA_ADMIN']);
+qa_form_post();
 $san = cg_sanitize_and_sync_settings(['data_retention_policy' => 90, 'enable_fraud_blocker' => '1']);
 update_option('cg_plugin_options', $san);
 $before = qa_rows();
 $j = qa_save(30);
 ok('U1', 'form save with the box unchecked: stored false, then the save is skipped', ($san['enable_checkout_tracking'] ?? 'missing') === false && cg_is_checkout_tracking_enabled() === false && qa_rows() === $before && ($j['data']['skipped'] ?? null) === true, 'stored=' . json_encode($san['enable_checkout_tracking'] ?? 'missing') . ' rows=' . (qa_rows() - $before) . ' answer=' . json_encode($j));
+wp_set_current_user($GLOBALS['QA_ADMIN']);
+qa_form_post();
 $san = cg_sanitize_and_sync_settings(['data_retention_policy' => 90, 'enable_checkout_tracking' => '1']);
+$_POST = $_REQUEST = [];
 ok('U2', 'form save with the box checked: stored true (control)', ($san['enable_checkout_tracking'] ?? 'missing') === true, 'stored=' . json_encode($san['enable_checkout_tracking'] ?? 'missing'));
 
 // R1: live ratio lookup (shop staff, courier on) still runs with tracking off:
@@ -250,6 +267,107 @@ wp_set_current_user(0);
 $wait_after = get_transient(CG_COURIER_TIMEOUT_WAIT_TRANSIENT);
 ok('R1b', 'R1 leaves no courier wait behind', $wait_after === false, 'wait=' . var_export($wait_after, true));
 ok('R1', 'flag false: live ratio endpoint still runs (asks HQ, not "Not available")', $GLOBALS['QA_LOG'] !== [] && strpos($raw, 'Not available') === false, 'http=' . json_encode($GLOBALS['QA_LOG']) . ' answer=' . substr($raw, 0, 120));
+
+// A: every other write of cg_plugin_options in wp-admin. admin_init
+// registers the setting, so its sanitize callback runs on each of them.
+// A missing tracking key must stay missing (= on) and a stored value must
+// stay as it was; only the settings form may turn tracking off.
+function qa_tracking_state() {
+    $o = get_option('cg_plugin_options');
+    return is_array($o) && array_key_exists('enable_checkout_tracking', $o) ? $o['enable_checkout_tracking'] : 'missing';
+}
+// Sets the flag without the sanitize callback, so the start state is exact.
+function qa_raw_flag($value, $unset = []) {
+    remove_filter('sanitize_option_cg_plugin_options', 'cg_sanitize_and_sync_settings');
+    qa_set_flag($value);
+    $o = get_option('cg_plugin_options');
+    foreach ($unset as $k) {
+        unset($o[$k]);
+    }
+    update_option('cg_plugin_options', $o);
+    add_filter('sanitize_option_cg_plugin_options', 'cg_sanitize_and_sync_settings');
+}
+cg_register_settings();
+$writers = [
+    'register' => function () {
+        cg_register_site_with_hq(true);
+    },
+    'ajax-settings' => function () {
+        $_POST = $_REQUEST = ['nonce' => wp_create_nonce('cg_save_page_settings_nonce'), 'fields' => ['fraud_velocity_enabled' => '1']];
+        ob_start();
+        try {
+            cg_handle_save_page_settings();
+        } catch (QA_TF_Die $e) {
+        }
+        ob_end_clean();
+        $_POST = $_REQUEST = [];
+    },
+    'seed-defaults' => function () {
+        cg_seed_duplicate_blocker_defaults();
+    },
+    'hq-update' => function () {
+        $o = get_option('cg_plugin_options');
+        $o['enable_fraud_blocker'] = true;
+        cg_update_options_from_hq($o);
+    },
+];
+$ids = ['register' => 'A1', 'ajax-settings' => 'A2', 'seed-defaults' => 'A3', 'hq-update' => 'A4'];
+foreach ($writers as $name => $write) {
+    $got = [];
+    foreach (['missing' => 'absent', 'true' => true, 'false' => false] as $label => $start) {
+        wp_set_current_user($GLOBALS['QA_ADMIN']);
+        qa_raw_flag($start, $name === 'seed-defaults' ? ['duplicate_blocker_window'] : []);
+        $o = get_option('cg_plugin_options');
+        if ($name === 'register') {
+            unset($o['api_key']);
+            remove_filter('sanitize_option_cg_plugin_options', 'cg_sanitize_and_sync_settings');
+            update_option('cg_plugin_options', $o);
+            add_filter('sanitize_option_cg_plugin_options', 'cg_sanitize_and_sync_settings');
+        }
+        $marker = get_option('cg_plugin_options');
+        $write();
+        $after = get_option('cg_plugin_options');
+        $wrote = $after !== $marker;
+        $got[$label] = ($wrote ? '' : 'NOWRITE:') . json_encode(qa_tracking_state());
+    }
+    ok($ids[$name], $name . ' in wp-admin: tracking key missing stays missing, true stays true, false stays false', $got === ['missing' => '"missing"', 'true' => 'true', 'false' => 'false'], json_encode($got));
+}
+
+// FM: only the real settings form counts. A bad nonce, or another options
+// page, is not the settings form: a missing key stays missing.
+wp_set_current_user($GLOBALS['QA_ADMIN']);
+qa_raw_flag('absent');
+qa_form_post('cg_settings', 'qa-bad-nonce');
+update_option('cg_plugin_options', ['data_retention_policy' => 90]);
+$fm1 = qa_tracking_state();
+qa_raw_flag('absent');
+qa_form_post('cg_invoice_settings_group');
+update_option('cg_plugin_options', ['data_retention_policy' => 90]);
+$fm2 = qa_tracking_state();
+qa_raw_flag(true);
+qa_form_post();
+update_option('cg_plugin_options', ['data_retention_policy' => 90]);
+$fm3 = qa_tracking_state();
+qa_raw_flag('absent');
+$_POST = $_REQUEST = ['option_page' => 'cg_settings'];
+update_option('cg_plugin_options', ['data_retention_policy' => 90]);
+$fm4 = qa_tracking_state();
+$_POST = $_REQUEST = [];
+// A5: a write outside the form with only some keys (no tracking key in the
+// new value): the stored tracking state is kept.
+$a5 = [];
+foreach (['missing' => 'absent', 'true' => true, 'false' => false] as $label => $start) {
+    qa_raw_flag($start);
+    update_option('cg_plugin_options', ['data_retention_policy' => 30]);
+    $a5[$label] = json_encode(qa_tracking_state());
+}
+ok('FM1', 'cg_settings with a bad nonce is not the form: missing key stays missing', $fm1 === 'missing', json_encode($fm1));
+ok('FM2', 'another options page (even with a cg_settings nonce) is not the form: missing key stays missing', $fm2 === 'missing', json_encode($fm2));
+ok('FM3', 'real settings form save without the box (update_option path): false', $fm3 === false, json_encode($fm3));
+ok('FM4', 'cg_settings without any nonce is not the form: missing key stays missing', $fm4 === 'missing', json_encode($fm4));
+ok('A5', 'partial write without the tracking key outside the form: missing stays missing, true stays true, false stays false', $a5 === ['missing' => '"missing"', 'true' => 'true', 'false' => 'false'], json_encode($a5));
+unregister_setting('cg_settings', 'cg_plugin_options');
+wp_set_current_user(0);
 
 // F3 (control): tracking on -> the save is stored (a new row, or the
 // visitor's row from a run of the old code is updated).
@@ -274,6 +392,18 @@ function qa_restore() {
                     wp_unschedule_event($ts, $hook, $ev['args']);
                 }
             }
+        }
+    }
+    global $wp_registered_settings;
+    if (isset($wp_registered_settings['cg_plugin_options'])) {
+        unregister_setting('cg_settings', 'cg_plugin_options');
+    }
+    $_POST = $_REQUEST = [];
+    foreach ($GLOBALS['QA_OPTS'] as $k => $v) {
+        if ($v === null) {
+            delete_option($k);
+        } else {
+            update_option($k, $v);
         }
     }
     if ($GLOBALS['QA_ORIG']['cg_plugin_options'] === null) {
