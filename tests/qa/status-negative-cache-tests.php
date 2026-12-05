@@ -44,6 +44,20 @@ function qa_cg_option_names() {
     global $wpdb;
     return $wpdb->get_col("SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE 'cg\\_%' OR option_name LIKE '\\_transient\\_cg\\_%' OR option_name LIKE '\\_transient\\_timeout\\_cg\\_%'");
 }
+// A cg_* transient that was there before the run (another test's, or the
+// site's own, e.g. cg_ordered_*) is not this test's fixture: the run must
+// leave its expiry as it was. One is set here so the check (H1) always has
+// one to look at; it is removed at the end.
+global $wpdb;
+// A run that was stopped before its end left its own cg_qa_foreign_* behind.
+$wpdb->query("DELETE FROM {$wpdb->options} WHERE option_name LIKE '\\_transient\\_cg\\_qa\\_foreign\\_%' OR option_name LIKE '\\_transient\\_timeout\\_cg\\_qa\\_foreign\\_%'");
+wp_cache_delete('alloptions', 'options'); wp_cache_delete('notoptions', 'options');
+$GLOBALS['QA_FOREIGN'] = 'cg_qa_foreign_' . bin2hex(random_bytes(4));
+set_transient($GLOBALS['QA_FOREIGN'], 1, DAY_IN_SECONDS);
+// H2: one more from before the run, which a case then sets again.
+$GLOBALS['QA_FOREIGN2'] = 'cg_qa_foreign_' . bin2hex(random_bytes(4));
+set_transient($GLOBALS['QA_FOREIGN2'], 1, DAY_IN_SECONDS);
+$GLOBALS['QA_FOREIGN_TO'] = (string) $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", '_transient_timeout_' . $GLOBALS['QA_FOREIGN']));
 $GLOBALS['QA_OPT_SNAP'] = array_flip(qa_cg_option_names());
 function qa_drop_new_options() {
     foreach (qa_cg_option_names() as $name) {
@@ -158,11 +172,18 @@ function qa_set_now($t) {
     // while the test runs. Re-anchor each cg_* transient the plugin set in
     // this case to its expiry on the plugin clock (set time + TTL), so its
     // remaining life is the same on a fast or a slow machine. A cg_*
-    // transient set some other way is only moved back by the clock step.
+    // transient this run made some other way is only moved back by the clock
+    // step; one from before the run is not touched.
     $rn = time();
     $names = $wpdb->get_col("SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE '\\_transient\\_timeout\\_cg\\_%'");
     foreach ($names as $name) {
         $tr = substr($name, strlen('_transient_timeout_'));
+        // Not this run's: a cg_* transient that was there before the run and
+        // that the plugin has not set again in this case is left alone. With
+        // many leftover cg_ordered_* rows this also keeps each step cheap.
+        if (!isset($GLOBALS['QA_TEXP'][$tr]) && isset($GLOBALS['QA_OPT_SNAP'][$name])) {
+            continue;
+        }
         if (isset($GLOBALS['QA_TEXP'][$tr])) {
             $left = $GLOBALS['QA_TEXP'][$tr] - $new;
             // WP keeps a transient while timeout == now (expired only when timeout < now).
@@ -498,6 +519,17 @@ cg_sync_with_hq(1);
 $n = qa_status() - $before;
 ok('N20', "wait running: cg_sync_with_hq('1') and (1) -> 0 status calls (force is strict)", $n === 0, "status=$n wait=" . qa_wait_at());
 
+// H2: a cg_* transient from before the run that is set again in a case is
+// this run's from then on, so it ends on the test clock (60 s TTL: alive at
+// +59 s, gone at +61 s).
+qa_reset();
+// A new value: WP reports no change (and no set_transient hook) for the same one.
+set_transient($GLOBALS['QA_FOREIGN2'], 2, 60);
+qa_set_now(59); $h2a = get_transient($GLOBALS['QA_FOREIGN2']) !== false;
+qa_set_now(61); $h2b = get_transient($GLOBALS['QA_FOREIGN2']) === false;
+ok('H2', 'a cg_* transient from before the run, set again in a case, ends on the test clock', $h2a && $h2b, 'alive@59=' . var_export($h2a, true) . ' gone@61=' . var_export($h2b, true));
+delete_transient($GLOBALS['QA_FOREIGN2']);
+
 $out = ob_get_clean();
 // restore
 qa_reset();
@@ -509,6 +541,10 @@ foreach ($GLOBALS['QA_ORIG'] as $name => $val) {
 delete_transient('cg_api_cache');
 if ($GLOBALS['QA_CACHE_ORIG'] !== false) { set_transient('cg_api_cache', $GLOBALS['QA_CACHE_ORIG'], DAY_IN_SECONDS); }
 wp_set_current_user($GLOBALS['QA_USER_ORIG']);
+global $wpdb;
+$foreign_to = (string) $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", '_transient_timeout_' . $GLOBALS['QA_FOREIGN']));
+ok('H1', 'a cg_* transient from before the run keeps its expiry', $GLOBALS['QA_FOREIGN_TO'] !== '' && $foreign_to === $GLOBALS['QA_FOREIGN_TO'], "before={$GLOBALS['QA_FOREIGN_TO']} after=$foreign_to");
+delete_transient($GLOBALS['QA_FOREIGN']);
 restore_error_handler();
 $R = $GLOBALS['R'];
 foreach ($R as $r) echo implode(' | ', $r), "\n";
