@@ -49,8 +49,14 @@ function qa_cg_option_names() {
 // leave its expiry as it was. One is set here so the check (H1) always has
 // one to look at; it is removed at the end.
 global $wpdb;
+// A run that was stopped before its end left its own cg_qa_foreign_* behind.
+$wpdb->query("DELETE FROM {$wpdb->options} WHERE option_name LIKE '\\_transient\\_cg\\_qa\\_foreign\\_%' OR option_name LIKE '\\_transient\\_timeout\\_cg\\_qa\\_foreign\\_%'");
+wp_cache_delete('alloptions', 'options'); wp_cache_delete('notoptions', 'options');
 $GLOBALS['QA_FOREIGN'] = 'cg_qa_foreign_' . bin2hex(random_bytes(4));
 set_transient($GLOBALS['QA_FOREIGN'], 1, DAY_IN_SECONDS);
+// H2: one more from before the run, which a case then sets again.
+$GLOBALS['QA_FOREIGN2'] = 'cg_qa_foreign_' . bin2hex(random_bytes(4));
+set_transient($GLOBALS['QA_FOREIGN2'], 1, DAY_IN_SECONDS);
 $GLOBALS['QA_FOREIGN_TO'] = (string) $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", '_transient_timeout_' . $GLOBALS['QA_FOREIGN']));
 $GLOBALS['QA_OPT_SNAP'] = array_flip(qa_cg_option_names());
 function qa_drop_new_options() {
@@ -512,6 +518,17 @@ cg_sync_with_hq('1');
 cg_sync_with_hq(1);
 $n = qa_status() - $before;
 ok('N20', "wait running: cg_sync_with_hq('1') and (1) -> 0 status calls (force is strict)", $n === 0, "status=$n wait=" . qa_wait_at());
+
+// H2: a cg_* transient from before the run that is set again in a case is
+// this run's from then on, so it ends on the test clock (60 s TTL: alive at
+// +59 s, gone at +61 s).
+qa_reset();
+// A new value: WP reports no change (and no set_transient hook) for the same one.
+set_transient($GLOBALS['QA_FOREIGN2'], 2, 60);
+qa_set_now(59); $h2a = get_transient($GLOBALS['QA_FOREIGN2']) !== false;
+qa_set_now(61); $h2b = get_transient($GLOBALS['QA_FOREIGN2']) === false;
+ok('H2', 'a cg_* transient from before the run, set again in a case, ends on the test clock', $h2a && $h2b, 'alive@59=' . var_export($h2a, true) . ' gone@61=' . var_export($h2b, true));
+delete_transient($GLOBALS['QA_FOREIGN2']);
 
 $out = ob_get_clean();
 // restore
