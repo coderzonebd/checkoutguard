@@ -1,0 +1,59 @@
+# PHP syntax check (php -l) for every plugin PHP file on the PHP versions we
+# care about. Bundled third-party code under vendor/ and node_modules/ is skipped.
+# Every file is checked even after a failure, so the log lists all errors.
+name: php lint
+
+on:
+  pull_request:
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: php-lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: php -l (PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['7.4', '8.1', '8.3']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          tools: none
+
+      - name: Lint
+        run: |
+          set -euo pipefail
+          php -r 'echo PHP_VERSION, PHP_EOL;'
+          count=$(find . -path ./.git -prune -o \( -path '*/vendor/*' -o -path '*/node_modules/*' \) -prune -o -type f -name '*.php' -print | wc -l)
+          if [ "$count" -eq 0 ]; then
+            echo "::error title=php lint::no PHP files found"
+            exit 1
+          fi
+          echo "Linting $count files"
+          out="$RUNNER_TEMP/php-lint.out"
+          rc=0
+          find . -path ./.git -prune -o \( -path '*/vendor/*' -o -path '*/node_modules/*' \) -prune -o -type f -name '*.php' -print0 \
+            | xargs -0 -n1 sh -c 'php -d display_errors=1 -d log_errors=0 -l "$1" || exit 1' sh > "$out" 2>&1 || rc=$?
+          grep -v '^No syntax errors detected' "$out" || true
+          if [ "$rc" -ne 0 ]; then
+            echo "::error title=php lint::syntax errors on PHP ${{ matrix.php }}"
+            exit 1
+          fi
+          echo "OK: $count files"
