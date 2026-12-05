@@ -146,6 +146,11 @@ jQuery(function ($) {
     }
 
     function collectAndSendData() {
+        // Checkout tracking turned off in the settings: send nothing. The
+        // server skips the save as well. Missing (older cached params) = on.
+        if (cg_checkout_params.tracking_enabled !== undefined && !cg_checkout_params.tracking_enabled) {
+            return;
+        }
         // Universal Name Detection (Classic WC, Gutenberg Twenty Twenty-Five Block, Landing Pages)
         var firstName = getFieldValue([
             '#billing_first_name', '#billing-first_name', 'input[name="billing_first_name"]',

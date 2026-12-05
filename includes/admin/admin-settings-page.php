@@ -226,6 +226,20 @@ function cg_handle_force_sync_ajax()
 }
 
 /**
+ * Whether this request is the CheckoutGuard settings form being saved
+ * (options.php with option_page cg_settings and a valid nonce for it).
+ *
+ * @return bool
+ */
+function cg_is_settings_form_submit()
+{
+    if (!isset($_POST['option_page'], $_POST['_wpnonce']) || $_POST['option_page'] !== 'cg_settings') {
+        return false;
+    }
+    return (bool) wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['_wpnonce'])), 'cg_settings-options');
+}
+
+/**
  * Sanitizes settings and sends the settings array to the Headquarters API.
  * This version correctly handles unchecked checkboxes.
  */
@@ -250,7 +264,19 @@ function cg_sanitize_and_sync_settings($input)
     }
 
     // Handle checkboxes correctly. They are only in $input if checked.
-    $new_options['enable_checkout_tracking'] = !empty($input['enable_checkout_tracking']);
+    // For checkout tracking that holds only for the settings form: this
+    // callback also runs for every other write of cg_plugin_options in
+    // wp-admin (registration, key rotation, HQ sync, AJAX page settings,
+    // seeded defaults). There a missing key keeps the stored state, and a
+    // site without the key stays without it (= on), so such a write never
+    // turns tracking off.
+    if (cg_is_settings_form_submit()) {
+        $new_options['enable_checkout_tracking'] = !empty($input['enable_checkout_tracking']);
+    } elseif (is_array($input) && array_key_exists('enable_checkout_tracking', $input)) {
+        $new_options['enable_checkout_tracking'] = cg_is_checkout_tracking_enabled($input);
+    } elseif (is_array($options) && array_key_exists('enable_checkout_tracking', $options)) {
+        $new_options['enable_checkout_tracking'] = cg_is_checkout_tracking_enabled($options);
+    }
     $new_options['enable_fraud_blocker'] = !empty($input['enable_fraud_blocker']);
     $new_options['enable_courier_service'] = !empty($input['enable_courier_service']);
     $new_options['enable_order_statuses'] = !empty($input['enable_order_statuses']);
@@ -302,7 +328,9 @@ function cg_get_hq_synced_settings($options)
 {
     $options = is_array($options) ? $options : [];
     return [
-        'checkout_tracking_enabled' => !empty($options['enable_checkout_tracking']),
+        // Same rule as the runtime: a missing key means on, so HQ never
+        // stores (and later syncs back) a false the owner did not choose.
+        'checkout_tracking_enabled' => cg_is_checkout_tracking_enabled($options),
         'fraud_blocker_enabled' => !empty($options['enable_fraud_blocker']),
         'courier_service_enabled' => !empty($options['enable_courier_service']),
         'data_retention_days' => isset($options['data_retention_policy']) ? absint($options['data_retention_policy']) : 90,
@@ -844,7 +872,8 @@ function cg_render_settings_tab()
                 ],
             ];
             foreach ($modules as $module):
-                $checked = !empty($options[$module['key']]);
+                // A missing tracking key means on (see cg_is_checkout_tracking_enabled()).
+                $checked = $module['key'] === 'enable_checkout_tracking' ? cg_is_checkout_tracking_enabled($options) : !empty($options[$module['key']]);
                 ?>
                 <div class="cg-module-card <?php echo $checked ? 'cg-module-card--active' : ''; ?>">
                     <div class="cg-module-card__icon" style="background: <?php echo esc_attr($module['color']); ?>20; color: <?php echo esc_attr($module['color']); ?>;">
@@ -996,7 +1025,7 @@ function cg_render_exclude_roles_field()
 function cg_render_enable_checkout_tracking_field()
 {
     $options = get_option('cg_plugin_options', []);
-    $checked = !empty($options['enable_checkout_tracking']) ? 'checked' : '';
+    $checked = cg_is_checkout_tracking_enabled($options) ? 'checked' : '';
     echo "<label><input type='checkbox' name='cg_plugin_options[enable_checkout_tracking]' value='1' {$checked}> " . __('Enable this module.', 'checkoutguard') . '</label>';
     echo '<p class="description">' . __('This allows the plugin to track incomplete checkouts.', 'checkoutguard') . '</p>';
 }

@@ -42,6 +42,9 @@ function cg_enqueue_checkout_assets()
             array(
                 'ajax_url' => admin_url('admin-ajax.php'),
                 'save_data_nonce' => wp_create_nonce('cg_save_checkout_data_nonce'),
+                // Incomplete-checkout saves only; the fingerprint field and the
+                // live ratio lookup run either way.
+                'tracking_enabled' => cg_is_checkout_tracking_enabled(),
                 // Live courier ratio lookup: shop staff only, courier service on.
                 'live_ratio_enabled' => cg_live_ratio_enabled_for_frontend(),
                 'live_ratio_check_nonce' => cg_live_ratio_enabled_for_frontend() ? wp_create_nonce('cg_live_ratio_check_nonce') : '',

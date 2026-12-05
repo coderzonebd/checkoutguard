@@ -79,6 +79,12 @@ function cg_handle_save_checkout_data()
 {
     check_ajax_referer('cg_save_checkout_data_nonce', 'nonce');
 
+    // Tracking turned off: store nothing, count nothing, start no session.
+    if (!cg_is_checkout_tracking_enabled()) {
+        wp_send_json_success(['skipped' => true, 'reason' => 'tracking_disabled']);
+        return;
+    }
+
     // 1. Resolve Session ID with robust fallbacks (WooCommerce Session, Device Fingerprint, or Client IP hash)
     $session_id = '';
     if (function_exists('WC') && WC()) {

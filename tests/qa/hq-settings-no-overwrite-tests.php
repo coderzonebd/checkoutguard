@@ -33,7 +33,10 @@ define('CG_COURIER_AUTH_REJECT_TRANSIENT', 'cg_courier_auth_reject'); // checkou
 if (!defined('CG_VERSION')) { define('CG_VERSION', '0.0.0-qa'); } // checkoutguard.php defines it; utils.php may send it as X-CG-Version
 $GLOBALS['__opt'] = []; $GLOBALS['__tr'] = []; $GLOBALS['__resp'] = null; $GLOBALS['__hits'] = [];
 function get_option($k, $d = false) { return array_key_exists($k, $GLOBALS['__opt']) ? $GLOBALS['__opt'][$k] : $d; }
-function update_option($k, $v, $a = null) { $GLOBALS['__opt'][$k] = $v; return true; }
+// With __sanitize set, cg_plugin_options goes through the register_setting()
+// sanitize callback, as it does in wp-admin (admin_init, also on admin-ajax).
+$GLOBALS['__sanitize'] = false;
+function update_option($k, $v, $a = null) { if ($k === 'cg_plugin_options' && $GLOBALS['__sanitize']) { $v = cg_sanitize_and_sync_settings($v); } $GLOBALS['__opt'][$k] = $v; return true; }
 function delete_option($k) { unset($GLOBALS['__opt'][$k]); return true; }
 function get_transient($k) { return $GLOBALS['__tr'][$k] ?? false; }
 function set_transient($k, $v, $t = 0) { $GLOBALS['__tr'][$k] = $v; return true; }
@@ -47,6 +50,7 @@ function wp_next_scheduled(...$a) { return false; } function wp_schedule_single_
 function maybe_unserialize($v) { if (!is_string($v)) return $v; $u = @unserialize($v); return ($u !== false || $v === 'b:0;') ? $u : $v; }
 function sanitize_key($k) { return preg_replace('/[^a-z0-9_\-]/', '', strtolower((string) $k)); }
 function sanitize_text_field($s) { return trim((string) $s); }
+function sanitize_textarea_field($s) { return trim((string) $s); }
 function current_time($t, $gmt = 0) { return $t === 'mysql' ? gmdate('Y-m-d H:i:s') : time(); }
 function get_site_url() { return 'https://shop.example.test'; }
 function wp_rand($a = 0, $b = 0) { return random_int($a, $b); }
@@ -130,6 +134,23 @@ foreach (['S9d' => 60, 'S9e' => -90, 'S9e2' => '90.5', 'S9f' => 'abc', 'S9g' => 
     $reset(); $r = $sync($payload(['settings' => ['data_retention_days' => $v, 'fraud_blocker_enabled' => false]]));
     ok("$id data_retention_days = " . json_encode($v) . ': retention kept, other key applied', $r === true && $same(array_merge($LOCAL, ['enable_fraud_blocker' => false])), json_encode($o()));
 }
+// S10 a signed sync in wp-admin context, where every update_option() of
+// cg_plugin_options runs the settings sanitize callback (not a form submit):
+// a tracking key HQ does not send keeps the local state, also when it is missing.
+$GLOBALS['__sanitize'] = true;
+$trk = function () use ($o) { $a = $o(); return array_key_exists('enable_checkout_tracking', $a) ? json_encode($a['enable_checkout_tracking']) : 'missing'; };
+foreach (['missing' => null, 'true' => true, 'false' => false] as $st => $v) {
+    foreach (['S10a' => ['settings' => ['data_retention_days' => 365]], 'S10b' => ['settings' => ['fraud_blocker_enabled' => false]]] as $id => $extra) {
+        $loc = $LOCAL; unset($loc['enable_checkout_tracking']); if ($v !== null) { $loc['enable_checkout_tracking'] = $v; }
+        $GLOBALS['__opt'] = ['cg_plugin_options' => $loc]; $GLOBALS['__tr'] = [];
+        $r = $sync($payload($extra));
+        ok("$id sanitize on, tracking $st, HQ sends no tracking key: tracking stays $st", $r === true && $trk() === $st, $trk());
+    }
+}
+$GLOBALS['__opt'] = ['cg_plugin_options' => array_diff_key($LOCAL, ['enable_checkout_tracking' => 1])]; $GLOBALS['__tr'] = [];
+$r = $sync($payload(['settings' => ['checkout_tracking_enabled' => false]]));
+ok('S10c sanitize on, tracking missing, HQ sends false: tracking false', $r === true && $trk() === 'false', $trk());
+$GLOBALS['__sanitize'] = false;
 ok('W no PHP warnings or notices during the syncs', empty($GLOBALS['__warn']), json_encode(array_slice($GLOBALS['__warn'] ?? [], 0, 3)));
 ok('Z only /sites/status was answered, nothing left the machine', array_unique($GLOBALS['__hits']) === ['/api/v1/sites/status'], json_encode(array_count_values($GLOBALS['__hits'])));
 echo "RESULT $pass/" . ($pass + $fail) . "\n";

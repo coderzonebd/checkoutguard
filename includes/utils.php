@@ -1485,6 +1485,22 @@ function cg_get_client_ip()
 }
 
 /**
+ * Whether the "Checkout tracking" module is on.
+ *
+ * Only an explicit false (false, 0, "0" or "") turns it off. A site that has
+ * never stored the key (fresh install before the first HQ sync, or HQ sent no
+ * value) keeps tracking on, the same default HQ applies.
+ *
+ * @param array|null $options cg_plugin_options value; read from the database when null.
+ * @return bool
+ */
+function cg_is_checkout_tracking_enabled($options = null)
+{
+    $options = $options === null ? get_option('cg_plugin_options', []) : $options;
+    return !(is_array($options) && isset($options['enable_checkout_tracking']) && in_array($options['enable_checkout_tracking'], [false, 0, '0', ''], true));
+}
+
+/**
  * Checks if the current page request is a checkout context across classic WooCommerce,
  * modern Gutenberg Block checkout (Twenty Twenty-Five / FSE), and CartFlows checkout steps.
  *
